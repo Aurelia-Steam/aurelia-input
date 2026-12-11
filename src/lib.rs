@@ -3,12 +3,16 @@
 pub mod binding;
 pub mod config;
 pub mod configset;
+pub mod engine;
 mod error;
 pub mod kv;
 pub mod manifest;
+pub mod pad;
 
 pub use binding::{Binding, Command};
 pub use config::{ConfigKind, ControllerConfig};
 pub use configset::{ConfigSet, Selection};
+pub use engine::Engine;
 pub use error::Error;
 pub use manifest::ActionManifest;
+pub use pad::{Button, PadState, Stick};

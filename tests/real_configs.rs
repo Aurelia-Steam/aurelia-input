@@ -54,3 +54,73 @@ fn every_real_config_parses() {
     }
     assert!(failures.is_empty(), "failed:\n{}", failures.join("\n"));
 }
+
+#[test]
+#[ignore = "needs AURELIA_INPUT_CONFIGS"]
+fn engine_maps_buttons_in_real_action_configs() {
+    use aurelia_input::config::ConfigKind;
+    use aurelia_input::{Button, Engine, PadState};
+    let dir = std::env::var("AURELIA_INPUT_CONFIGS").expect("set AURELIA_INPUT_CONFIGS");
+    let mut files = Vec::new();
+    vdf_files(Path::new(&dir), &mut files);
+    files.sort();
+    let buttons = [
+        Button::A,
+        Button::B,
+        Button::X,
+        Button::Y,
+        Button::DpadUp,
+        Button::LeftBumper,
+        Button::RightBumper,
+        Button::Start,
+        Button::Back,
+        Button::LeftStick,
+    ];
+    for path in &files {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let Ok(config) = ControllerConfig::parse(&text) else {
+            continue;
+        };
+        if !matches!(config.kind(), ConfigKind::Actions | ConfigKind::Mixed) {
+            continue;
+        }
+        let names: Vec<String> = config
+            .manifest
+            .sets
+            .iter()
+            .map(|s| s.name.clone())
+            .collect();
+        let mut digital: Vec<String> = config
+            .manifest
+            .sets
+            .iter()
+            .flat_map(|s| s.digital.iter().map(|d| d.name.clone()))
+            .collect();
+        digital.sort();
+        digital.dedup();
+        let mut engine = Engine::new(config);
+        println!("{}", path.file_name().unwrap().to_string_lossy());
+        for set in &names {
+            assert!(engine.activate_set(engine.action_set_handle(set).unwrap()));
+            let mut line = Vec::new();
+            for button in buttons {
+                engine.update(&PadState::default().with(button));
+                let fired: Vec<&str> = digital
+                    .iter()
+                    .filter(|d| {
+                        engine
+                            .digital_action_handle(d)
+                            .is_some_and(|h| engine.digital(h).state)
+                    })
+                    .map(String::as_str)
+                    .collect();
+                if !fired.is_empty() {
+                    line.push(format!("{button:?}→{}", fired.join("+")));
+                }
+            }
+            println!("  {set}: {}", line.join(", "));
+        }
+    }
+}

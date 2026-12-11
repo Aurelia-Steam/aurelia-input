@@ -1,0 +1,319 @@
+"controller_mappings"
+{
+	"version"		"3"
+	"title"		"Engine fixture"
+	"controller_type"		"controller_xboxone"
+	"actions"
+	{
+		"Flight"
+		{
+			"title"		"#Flight"
+			"legacy_set"		"0"
+			"StickPadGyro"
+			{
+				"steer"
+				{
+					"title"		"#Steer"
+					"input_mode"		"joystick_move"
+				}
+			}
+			"AnalogTrigger"
+			{
+				"throttle"		"#Throttle"
+			}
+			"Button"
+			{
+				"fire"		"#Fire"
+				"boost"		"#Boost"
+				"pause"		"#Pause"
+			}
+			"Layers"
+			{
+				"Precision"		"#Precision"
+			}
+		}
+		"Menu"
+		{
+			"title"		"#Menu"
+			"legacy_set"		"0"
+			"StickPadGyro"
+			{
+				"cursor"
+				{
+					"title"		"#Cursor"
+					"input_mode"		"joystick_move"
+				}
+			}
+			"Button"
+			{
+				"confirm"		"#Confirm"
+				"back"		"#Back"
+				"up"		"#Up"
+				"pause"		"#Pause"
+			}
+		}
+	}
+	"action_layers"
+	{
+		"Precision"
+		{
+			"title"		"#Precision"
+			"legacy_set"		"1"
+			"set_layer"		"1"
+			"parent_set_name"		"Flight"
+			"Button"
+			{
+				"fire_precise"		"#FirePrecise"
+			}
+		}
+	}
+	"group"
+	{
+		"id"		"0"
+		"mode"		"four_buttons"
+		"inputs"
+		{
+			"button_a"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Flight fire"
+						}
+					}
+				}
+			}
+			"button_b"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Flight boost"
+						}
+					}
+				}
+			}
+			"button_x"
+			{
+				"activators"
+				{
+					"Long_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Flight boost"
+						}
+					}
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id"		"1"
+		"mode"		"joystick_move"
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Flight boost"
+						}
+					}
+				}
+			}
+		}
+		"gameactions"
+		{
+			"Flight"		"steer"
+		}
+		"settings"
+		{
+			"deadzone_inner_radius"		"6553"
+		}
+	}
+	"group"
+	{
+		"id"		"2"
+		"mode"		"trigger"
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Flight fire"
+						}
+					}
+				}
+			}
+		}
+		"gameactions"
+		{
+			"Flight"		"throttle"
+		}
+	}
+	"group"
+	{
+		"id"		"3"
+		"mode"		"four_buttons"
+		"inputs"
+		{
+			"button_a"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Menu confirm"
+						}
+					}
+				}
+			}
+			"button_b"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Menu back"
+						}
+					}
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id"		"4"
+		"mode"		"joystick_move"
+		"gameactions"
+		{
+			"Menu"		"cursor"
+		}
+	}
+	"group"
+	{
+		"id"		"5"
+		"mode"		"four_buttons"
+		"inputs"
+		{
+			"button_a"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Precision fire_precise"
+						}
+					}
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id"		"6"
+		"mode"		"dpad"
+		"inputs"
+		{
+			"dpad_north"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Menu up"
+						}
+					}
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id"		"7"
+		"mode"		"switches"
+		"inputs"
+		{
+			"button_escape"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Flight pause"
+						}
+					}
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id"		"8"
+		"mode"		"joystick_move"
+		"gameactions"
+		{
+			"Menu"		"cursor"
+		}
+	}
+	"preset"
+	{
+		"id"		"0"
+		"name"		"Flight"
+		"group_source_bindings"
+		{
+			"0"		"button_diamond active"
+			"1"		"joystick active"
+			"2"		"right_trigger active"
+			"7"		"switch active"
+		}
+	}
+	"preset"
+	{
+		"id"		"1"
+		"name"		"Menu"
+		"group_source_bindings"
+		{
+			"3"		"button_diamond active"
+			"4"		"joystick active"
+			"6"		"right_joystick active"
+			"8"		"dpad active"
+		}
+	}
+	"preset"
+	{
+		"id"		"2"
+		"name"		"Precision"
+		"group_source_bindings"
+		{
+			"5"		"button_diamond active"
+		}
+	}
+}
