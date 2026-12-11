@@ -1,0 +1,50 @@
+use super::super::*;
+
+fn no_buttons(_: i32) -> bool {
+    false
+}
+
+#[test]
+fn every_button_maps_once() {
+    for (code, button) in SDL_BUTTONS {
+        let pad = pad_from_raw(|c| c == code, |_| 0);
+        assert!(pad.pressed(button), "{button:?}");
+        let others = SDL_BUTTONS
+            .iter()
+            .filter(|(c, _)| *c != code)
+            .any(|(_, b)| pad.pressed(*b));
+        assert!(!others, "{button:?} leaked");
+    }
+}
+
+#[test]
+fn sdl_layout_is_positional() {
+    let south = pad_from_raw(|c| c == 0, |_| 0);
+    assert!(south.pressed(Button::A));
+    let misc = pad_from_raw(|c| c == 15, |_| 0);
+    assert!(misc.pressed(Button::Capture));
+}
+
+#[test]
+fn y_axis_is_flipped_to_up_positive() {
+    let pad = pad_from_raw(no_buttons, |a| match a {
+        axis::LEFT_Y => -32768,
+        axis::RIGHT_X => 16384,
+        axis::RIGHT_Y => 32767,
+        _ => 0,
+    });
+    assert_eq!(pad.left_stick, Stick { x: 0.0, y: 1.0 });
+    assert!((pad.right_stick.x - 0.5).abs() < 1e-3);
+    assert_eq!(pad.right_stick.y, -1.0);
+}
+
+#[test]
+fn triggers_are_zero_to_one() {
+    let pad = pad_from_raw(no_buttons, |a| match a {
+        axis::LEFT_TRIGGER => 32767,
+        axis::RIGHT_TRIGGER => -5,
+        _ => 0,
+    });
+    assert_eq!(pad.left_trigger, 1.0);
+    assert_eq!(pad.right_trigger, 0.0);
+}

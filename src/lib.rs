@@ -3,6 +3,7 @@
 pub mod binding;
 pub mod config;
 pub mod configset;
+pub mod device;
 pub mod engine;
 mod error;
 pub mod kv;
