@@ -36,13 +36,14 @@ fn clicks_and_switches() {
     }
     .with(Button::RightStick)
     .with(Button::Back)
-    .with(Button::RightPaddle2);
+    .with(Button::RightPaddle1);
     assert!(pressed(&pad, "left_trigger", "click"));
     assert!(!pressed(&pad, "right_trigger", "click"));
     assert!(pressed(&pad, "right_joystick", "click"));
     assert!(!pressed(&pad, "joystick", "click"));
     assert!(pressed(&pad, "switch", "button_menu"));
     assert!(pressed(&pad, "switch", "button_back_right_upper"));
+    assert!(!pressed(&pad, "switch", "button_back_right"));
     assert!(!pressed(&pad, "switch", "button_escape"));
     assert!(!pressed(&pad, "switch", "unknown"));
 }

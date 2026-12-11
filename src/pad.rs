@@ -21,10 +21,13 @@ pub enum Button {
     Guide,
     LeftStick,
     RightStick,
+    /// Upper back grips (L4, R4).
     LeftPaddle1,
     RightPaddle1,
+    /// Lower back grips (L5, R5).
     LeftPaddle2,
     RightPaddle2,
+    /// Quick access / three dots.
     Capture,
     LeftPadClick,
     RightPadClick,

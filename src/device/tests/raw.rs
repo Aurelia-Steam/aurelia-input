@@ -57,3 +57,23 @@ fn touch_is_centred_and_up_positive() {
     assert_eq!((top_left.x, top_left.y), (-1.0, 1.0));
     assert!(!touch_from_sdl(false, 0.2, 0.2).touched);
 }
+
+#[test]
+fn steam_controller_layout_matches_hardware() {
+    // Codes confirmed on real hardware.
+    let cases = [
+        (4, Button::Back),
+        (5, Button::Guide),
+        (6, Button::Start),
+        (15, Button::Capture),
+        (16, Button::RightPaddle1),
+        (17, Button::LeftPaddle1),
+        (18, Button::RightPaddle2),
+        (19, Button::LeftPaddle2),
+        (20, Button::LeftPadClick),
+        (21, Button::RightPadClick),
+    ];
+    for (code, button) in cases {
+        assert!(pad_from_raw(|c| c == code, |_| 0).pressed(button), "{code}");
+    }
+}
