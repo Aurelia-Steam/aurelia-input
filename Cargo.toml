@@ -1,0 +1,12 @@
+[package]
+name = "aurelia-input"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88.0"
+license = "GPL-3.0-or-later"
+description = "Open Steam Input: reads Steam controller configs and answers ISteamInput without the Steam client"
+publish = false
+
+[dependencies]
+
+[workspace]

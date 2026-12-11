@@ -1,0 +1,154 @@
+"controller_mappings"
+{
+	"version"		"3"
+	"revision"		"7"
+	"title"		"#Title"
+	"description"		"Fixture with action sets"
+	"creator"		"76561197960265729"
+	"controller_type"		"controller_ps5"
+	"major_revision"		"0"
+	"minor_revision"		"0"
+	"actions"
+	{
+		"InGame"
+		{
+			"title"		"#InGame"
+			"legacy_set"		"0"
+			"StickPadGyro"
+			{
+				"Move"
+				{
+					"title"		"#Move"
+					"input_mode"		"joystick_move"
+				}
+			}
+			"AnalogTrigger"
+			{
+				"Accelerate"		"#Accelerate"
+			}
+			"Button"
+			{
+				"Jump"		"#Jump"
+				"Pause"		"#Pause"
+			}
+		}
+		"Menu"
+		{
+			"title"		"#Menu"
+			"legacy_set"		"0"
+			"Button"
+			{
+				"Confirm"		"#Confirm"
+			}
+		}
+	}
+	"action_layers"
+	{
+	}
+	"localization"
+	{
+		"english"
+		{
+			"Title"		"Fixture Game"
+			"Jump"		"Jump"
+		}
+	}
+	"group"
+	{
+		"id"		"0"
+		"mode"		"four_buttons"
+		"name"		""
+		"description"		""
+		"inputs"
+		{
+			"button_a"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action InGame Jump, Jump"
+						}
+						"settings"
+						{
+							"haptic_intensity"		"1"
+						}
+					}
+					"Long_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action InGame Pause"
+						}
+						"settings"
+						{
+							"long_press_time"		"400"
+						}
+					}
+				}
+				"disabled_activators"
+				{
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id"		"1"
+		"mode"		"joystick_move"
+		"inputs"
+		{
+		}
+		"gameactions"
+		{
+			"InGame"		"Move"
+		}
+	}
+	"group"
+	{
+		"id"		"2"
+		"mode"		"four_buttons"
+		"inputs"
+		{
+			"button_a"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Menu Confirm"
+						}
+					}
+				}
+			}
+		}
+	}
+	"preset"
+	{
+		"id"		"0"
+		"name"		"InGame"
+		"group_source_bindings"
+		{
+			"0"		"button_diamond active"
+			"1"		"joystick active"
+		}
+	}
+	"preset"
+	{
+		"id"		"1"
+		"name"		"Menu"
+		"group_source_bindings"
+		{
+			"2"		"button_diamond active"
+			"1"		"joystick inactive modeshift"
+		}
+	}
+	"settings"
+	{
+		"left_trackpad_mode"		"0"
+	}
+}

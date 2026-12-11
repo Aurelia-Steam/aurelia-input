@@ -1,0 +1,93 @@
+"controller_mappings"
+{
+	"version"		"3"
+	"revision"		"2"
+	"title"		"Fixture Gamepad"
+	"description"		"#SettingsController_AutosaveDescription"
+	"creator"		"76561197960265729"
+	"progenitor"		"template://controller_xboxone_gamepad_joystick.vdf"
+	"url"		"autosave://C:\Program Files (x86)\Steam\steamapps\common\Steam Controller Configs\1\config\10\controller_xboxone.vdf"
+	"export_type"		"unknown"
+	"controller_type"		"controller_xboxone"
+	"actions"
+	{
+		"Default"
+		{
+			"title"		"#Set_Default"
+			"legacy_set"		"1"
+		}
+	}
+	"group"
+	{
+		"id"		"0"
+		"mode"		"four_buttons"
+		"inputs"
+		{
+			"button_a"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"xinput_button A, , "
+						}
+					}
+					"Double_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press SPACE, Dash, , "
+							"binding"		"mouse_button LEFT"
+						}
+					}
+				}
+			}
+			"button_b"
+			{
+				"activators"
+				{
+					"release"
+					{
+						"bindings"
+						{
+							"binding"		"mouse_wheel SCROLL_UP"
+						}
+					}
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id"		"1"
+		"mode"		"switches"
+		"inputs"
+		{
+			"button_menu"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"controller_action CHANGE_PRESET 2 1 1"
+						}
+					}
+				}
+			}
+		}
+	}
+	"preset"
+	{
+		"id"		"0"
+		"name"		"Default"
+		"group_source_bindings"
+		{
+			"0"		"button_diamond active"
+			"1"		"switch active"
+		}
+	}
+}
