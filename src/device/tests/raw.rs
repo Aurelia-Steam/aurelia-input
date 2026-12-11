@@ -72,6 +72,10 @@ fn steam_controller_layout_matches_hardware() {
         (19, Button::LeftPaddle2),
         (20, Button::LeftPadClick),
         (21, Button::RightPadClick),
+        (22, Button::LeftStickTouch),
+        (23, Button::RightStickTouch),
+        (24, Button::LeftHandTouch),
+        (25, Button::RightHandTouch),
     ];
     for (code, button) in cases {
         assert!(pad_from_raw(|c| c == code, |_| 0).pressed(button), "{code}");

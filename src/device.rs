@@ -8,7 +8,7 @@ pub use sdl::{Change, ControllerInfo, Controllers};
 use crate::pad::{Button, PadState, Stick, Touch};
 
 /// SDL_GamepadButton numbers, positional.
-pub const SDL_BUTTONS: [(i32, Button); 22] = [
+pub const SDL_BUTTONS: [(i32, Button); 26] = [
     (0, Button::A),
     (1, Button::B),
     (2, Button::X),
@@ -32,6 +32,11 @@ pub const SDL_BUTTONS: [(i32, Button); 22] = [
     // Steam Controller (2026) pad clicks.
     (20, Button::LeftPadClick),
     (21, Button::RightPadClick),
+    // Touch sensors, not buttons.
+    (22, Button::LeftStickTouch),
+    (23, Button::RightStickTouch),
+    (24, Button::LeftHandTouch),
+    (25, Button::RightHandTouch),
 ];
 
 /// Every SDL_GamepadButton code.

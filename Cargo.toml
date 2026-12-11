@@ -11,9 +11,14 @@ publish = false
 # System SDL3 for controllers.
 sdl3-sys = { version = "0.7.4", default-features = false, features = ["use-pkg-config"], optional = true }
 
+# Virtual pad output on Linux.
+evdev = { version = "0.13.2", optional = true }
+
 [features]
 # Read real controllers via SDL3.
 sdl = ["dep:sdl3-sys"]
+# Virtual Xbox pad via uinput.
+uinput = ["dep:evdev"]
 
 [[example]]
 name = "probe"

@@ -6,11 +6,14 @@ use sdl3_sys::error::SDL_GetError;
 use sdl3_sys::gamepad::{
     SDL_CloseGamepad, SDL_Gamepad, SDL_GamepadAxis, SDL_GamepadButton, SDL_GamepadHasSensor,
     SDL_GetGamepadAxis, SDL_GetGamepadButton, SDL_GetGamepadName, SDL_GetGamepadProduct,
-    SDL_GetGamepadSensorData, SDL_GetGamepadTouchpadFinger, SDL_GetGamepadVendor, SDL_GetGamepads,
-    SDL_GetNumGamepadTouchpads, SDL_OpenGamepad, SDL_RumbleGamepad, SDL_SetGamepadEventsEnabled,
-    SDL_SetGamepadSensorEnabled, SDL_UpdateGamepads,
+    SDL_GetGamepadProductVersion, SDL_GetGamepadSensorData, SDL_GetGamepadTouchpadFinger,
+    SDL_GetGamepadVendor, SDL_GetGamepads, SDL_GetNumGamepadTouchpads, SDL_OpenGamepad,
+    SDL_RumbleGamepad, SDL_SetGamepadEventsEnabled, SDL_SetGamepadSensorEnabled,
+    SDL_UpdateGamepads,
 };
-use sdl3_sys::hints::{SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, SDL_SetHint};
+use sdl3_sys::hints::{
+    SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, SDL_HINT_NO_SIGNAL_HANDLERS, SDL_SetHint,
+};
 use sdl3_sys::init::{SDL_INIT_GAMEPAD, SDL_Init, SDL_Quit};
 use sdl3_sys::joystick::{SDL_JoystickID, SDL_SetJoystickEventsEnabled};
 use sdl3_sys::sensor::{SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO, SDL_SensorType};
@@ -27,6 +30,7 @@ pub struct ControllerInfo {
     pub name: String,
     pub vendor: u16,
     pub product: u16,
+    pub version: u16,
     pub touchpads: i32,
     /// Gyro and accelerometer both on.
     pub motion: bool,
@@ -72,6 +76,8 @@ impl Controllers {
         unsafe {
             // No window, still want input.
             SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, c"1".as_ptr());
+            // Leave Ctrl+C to the host.
+            SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, c"1".as_ptr());
             if !SDL_Init(SDL_INIT_GAMEPAD) {
                 return Err(sdl_error());
             }
@@ -111,6 +117,7 @@ impl Controllers {
                     name: text(SDL_GetGamepadName(handle)),
                     vendor: SDL_GetGamepadVendor(handle),
                     product: SDL_GetGamepadProduct(handle),
+                    version: SDL_GetGamepadProductVersion(handle),
                     touchpads: SDL_GetNumGamepadTouchpads(handle),
                     motion: enable(handle, SDL_SENSOR_GYRO) & enable(handle, SDL_SENSOR_ACCEL),
                 }

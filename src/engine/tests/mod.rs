@@ -1,5 +1,6 @@
 mod analog;
 mod digital;
+mod emulate;
 mod handles;
 mod sets;
 mod source;

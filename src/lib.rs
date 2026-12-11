@@ -8,6 +8,7 @@ pub mod engine;
 mod error;
 pub mod kv;
 pub mod manifest;
+pub mod output;
 pub mod pad;
 
 pub use binding::{Binding, Command};

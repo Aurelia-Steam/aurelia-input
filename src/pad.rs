@@ -31,6 +31,12 @@ pub enum Button {
     Capture,
     LeftPadClick,
     RightPadClick,
+    /// Thumb resting on stick.
+    LeftStickTouch,
+    RightStickTouch,
+    /// Hand resting on grip sensor.
+    LeftHandTouch,
+    RightHandTouch,
 }
 
 /// Stick axes, -1 to 1.

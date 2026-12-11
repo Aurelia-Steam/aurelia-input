@@ -1,11 +1,12 @@
 //! Action sets, layers and action state.
 
+mod emulate;
 mod source;
 
 use std::collections::HashMap;
 
 use crate::binding::Command;
-use crate::config::{ActivatorKind, ControllerConfig, Group};
+use crate::config::{ActivatorKind, ControllerConfig, Group, Preset};
 use crate::manifest::ActionSet;
 use crate::pad::PadState;
 
@@ -97,6 +98,8 @@ pub struct Engine {
     layers: Vec<SetHandle>,
     digital: Vec<DigitalData>,
     analog: Vec<AnalogData>,
+    /// Virtual pad from emulation bindings.
+    output: PadState,
 }
 
 impl Engine {
@@ -132,6 +135,7 @@ impl Engine {
             layers: Vec::new(),
             digital,
             analog,
+            output: PadState::default(),
         }
     }
 
@@ -203,6 +207,11 @@ impl Engine {
         slot(&self.analog, handle.0).copied().unwrap_or_default()
     }
 
+    /// Virtual pad state, last update.
+    pub fn output(&self) -> &PadState {
+        &self.output
+    }
+
     fn body(&self, handle: SetHandle) -> Option<&ActionSet> {
         let name = self
             .sets
@@ -219,6 +228,7 @@ impl Engine {
     pub fn update(&mut self, pad: &PadState) {
         self.digital.fill(DigitalData::default());
         self.analog.fill(AnalogData::default());
+        self.output = PadState::default();
         let contexts: Vec<SetHandle> = self
             .current_set()
             .into_iter()
@@ -247,23 +257,37 @@ impl Engine {
             self.analog[i].active = true;
         }
 
+        // No sets: first preset only.
+        let presets: Vec<(&str, &Preset)> = if contexts.is_empty() {
+            self.config
+                .presets
+                .iter()
+                .take(1)
+                .map(|p| ("", p))
+                .collect()
+        } else {
+            contexts
+                .iter()
+                .filter_map(|ctx| {
+                    let name = self.sets[ctx.0 as usize - 1].as_str();
+                    self.config.preset(name).map(|p| (name, p))
+                })
+                .collect()
+        };
+
         // Later layers override per source.
-        let mut sources: HashMap<String, (u32, usize)> = HashMap::new();
-        for (order, &ctx) in contexts.iter().enumerate() {
-            let name = &self.sets[ctx.0 as usize - 1];
-            let Some(preset) = self.config.preset(name) else {
-                continue;
-            };
+        let mut sources: HashMap<&str, (u32, &str)> = HashMap::new();
+        for (name, preset) in presets {
             for s in preset.sources.iter().filter(|s| s.active && !s.modeshift) {
-                sources.insert(s.source.clone(), (s.group, order));
+                sources.insert(&s.source, (s.group, name));
             }
         }
 
-        for (source_name, (group_id, order)) in &sources {
-            let Some(group) = self.config.group(*group_id) else {
+        for (source_name, (group_id, ctx_name)) in sources {
+            let Some(group) = self.config.group(group_id) else {
                 continue;
             };
-            let ctx_name = &self.sets[contexts[*order].0 as usize - 1];
+            emulate::apply(&mut self.output, pad, source_name, group);
             eval_digital(
                 &self.digital_names,
                 &mut self.digital,
