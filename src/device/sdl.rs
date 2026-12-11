@@ -4,17 +4,20 @@ use std::ffi::{CStr, c_char};
 
 use sdl3_sys::error::SDL_GetError;
 use sdl3_sys::gamepad::{
-    SDL_CloseGamepad, SDL_Gamepad, SDL_GamepadAxis, SDL_GamepadButton, SDL_GetGamepadAxis,
-    SDL_GetGamepadButton, SDL_GetGamepadName, SDL_GetGamepadProduct, SDL_GetGamepadVendor,
-    SDL_GetGamepads, SDL_OpenGamepad, SDL_SetGamepadEventsEnabled, SDL_UpdateGamepads,
+    SDL_CloseGamepad, SDL_Gamepad, SDL_GamepadAxis, SDL_GamepadButton, SDL_GamepadHasSensor,
+    SDL_GetGamepadAxis, SDL_GetGamepadButton, SDL_GetGamepadName, SDL_GetGamepadProduct,
+    SDL_GetGamepadSensorData, SDL_GetGamepadTouchpadFinger, SDL_GetGamepadVendor, SDL_GetGamepads,
+    SDL_GetNumGamepadTouchpads, SDL_OpenGamepad, SDL_RumbleGamepad, SDL_SetGamepadEventsEnabled,
+    SDL_SetGamepadSensorEnabled, SDL_UpdateGamepads,
 };
 use sdl3_sys::hints::{SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, SDL_SetHint};
 use sdl3_sys::init::{SDL_INIT_GAMEPAD, SDL_Init, SDL_Quit};
 use sdl3_sys::joystick::{SDL_JoystickID, SDL_SetJoystickEventsEnabled};
+use sdl3_sys::sensor::{SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO, SDL_SensorType};
 use sdl3_sys::stdinc::SDL_free;
 
-use super::pad_from_raw;
-use crate::pad::PadState;
+use super::{SDL_BUTTON_COUNT, pad_from_raw, touch_from_sdl};
+use crate::pad::{Motion, PadState, Touch};
 
 /// One connected controller.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +27,9 @@ pub struct ControllerInfo {
     pub name: String,
     pub vendor: u16,
     pub product: u16,
+    pub touchpads: i32,
+    /// Gyro and accelerometer both on.
+    pub motion: bool,
 }
 
 /// Hotplug result of one update.
@@ -105,6 +111,8 @@ impl Controllers {
                     name: text(SDL_GetGamepadName(handle)),
                     vendor: SDL_GetGamepadVendor(handle),
                     product: SDL_GetGamepadProduct(handle),
+                    touchpads: SDL_GetNumGamepadTouchpads(handle),
+                    motion: enable(handle, SDL_SENSOR_GYRO) & enable(handle, SDL_SENSOR_ACCEL),
                 }
             };
             changes.push(Change::Added(info.clone()));
@@ -125,7 +133,65 @@ impl Controllers {
         let pressed = |code| unsafe { SDL_GetGamepadButton(handle, SDL_GamepadButton(code)) };
         // SAFETY: handle stays open here.
         let read = |code| unsafe { SDL_GetGamepadAxis(handle, SDL_GamepadAxis(code)) };
-        Some(pad_from_raw(pressed, read))
+        let mut pad = pad_from_raw(pressed, read);
+        // Assumed: touchpad 0 is left.
+        pad.left_pad = finger(handle, 0);
+        pad.right_pad = finger(handle, 1);
+        if open.info.motion {
+            pad.motion = Some(Motion {
+                gyro: sensor(handle, SDL_SENSOR_GYRO),
+                accel: sensor(handle, SDL_SENSOR_ACCEL),
+            });
+        }
+        Some(pad)
+    }
+
+    /// Pressed SDL button codes, unmapped.
+    pub fn raw_buttons(&self, id: u32) -> Vec<i32> {
+        let Some(open) = self.open.iter().find(|o| o.info.id == id) else {
+            return Vec::new();
+        };
+        (0..SDL_BUTTON_COUNT)
+            // SAFETY: handle stays open here.
+            .filter(|&c| unsafe { SDL_GetGamepadButton(open.handle, SDL_GamepadButton(c)) })
+            .collect()
+    }
+
+    /// Rumble both motors, 0 to 1.
+    pub fn rumble(&self, id: u32, low: f32, high: f32, ms: u32) -> bool {
+        let Some(open) = self.open.iter().find(|o| o.info.id == id) else {
+            return false;
+        };
+        let level = |v: f32| (v.clamp(0.0, 1.0) * f32::from(u16::MAX)) as u16;
+        // SAFETY: handle stays open here.
+        unsafe { SDL_RumbleGamepad(open.handle, level(low), level(high), ms) }
+    }
+}
+
+/// Turn a sensor on if present.
+fn enable(handle: *mut SDL_Gamepad, kind: SDL_SensorType) -> bool {
+    // SAFETY: handle is open.
+    unsafe { SDL_GamepadHasSensor(handle, kind) && SDL_SetGamepadSensorEnabled(handle, kind, true) }
+}
+
+fn sensor(handle: *mut SDL_Gamepad, kind: SDL_SensorType) -> [f32; 3] {
+    let mut data = [0.0; 3];
+    // SAFETY: buffer holds three floats.
+    unsafe { SDL_GetGamepadSensorData(handle, kind, data.as_mut_ptr(), 3) };
+    data
+}
+
+/// First finger on one touchpad.
+fn finger(handle: *mut SDL_Gamepad, pad: i32) -> Touch {
+    let (mut down, mut x, mut y, mut pressure) = (false, 0.0, 0.0, 0.0);
+    // SAFETY: handle open; out pointers valid.
+    let ok = unsafe {
+        SDL_GetGamepadTouchpadFinger(handle, pad, 0, &mut down, &mut x, &mut y, &mut pressure)
+    };
+    if ok {
+        touch_from_sdl(down, x, y)
+    } else {
+        Touch::default()
     }
 }
 

@@ -1,6 +1,6 @@
 use super::super::source::*;
 use crate::config::Group;
-use crate::pad::{Button, PadState, Stick};
+use crate::pad::{Button, PadState, Stick, Touch};
 
 #[test]
 fn diamond_and_dpad_directions() {
@@ -61,4 +61,38 @@ fn analog_per_source() {
     assert_eq!(analog(&pad, "left_trigger", &group), Some((0.25, 0.0)));
     assert_eq!(analog(&pad, "dpad", &group), Some((-1.0, 1.0)));
     assert_eq!(analog(&pad, "switch", &group), None);
+}
+
+#[test]
+fn trackpad_dpad_needs_click() {
+    let touch = Touch {
+        touched: true,
+        x: 0.0,
+        y: 0.9,
+    };
+    let pad = PadState {
+        right_pad: touch,
+        ..PadState::default()
+    };
+    assert!(!pressed(&pad, "right_trackpad", "dpad_north"));
+    let clicked = pad.with(Button::RightPadClick);
+    assert!(pressed(&clicked, "right_trackpad", "dpad_north"));
+    assert!(pressed(&clicked, "right_trackpad", "click"));
+}
+
+#[test]
+fn trackpad_position_only_while_touched() {
+    let mut pad = PadState {
+        left_pad: Touch {
+            touched: false,
+            x: 0.5,
+            y: 0.5,
+        },
+        ..PadState::default()
+    };
+    let group = Group::default();
+    assert_eq!(analog(&pad, "left_trackpad", &group), Some((0.0, 0.0)));
+    pad.left_pad.touched = true;
+    let (x, y) = analog(&pad, "left_trackpad", &group).unwrap();
+    assert!((x - 0.5).abs() < 1e-6 && (y - 0.5).abs() < 1e-6);
 }

@@ -17,6 +17,8 @@ fn stick(pad: &PadState, source: &str) -> Option<Stick> {
     match source {
         "joystick" => Some(pad.left_stick),
         "right_joystick" => Some(pad.right_stick),
+        "left_trackpad" => Some(pad.left_pad.position()),
+        "right_trackpad" => Some(pad.right_pad.position()),
         _ => None,
     }
 }
@@ -38,6 +40,9 @@ fn directions(pad: &PadState, source: &str) -> Option<Directions> {
             Button::DpadDown,
             Button::DpadLeft,
         ),
+        // Steam default: pad dpad needs click.
+        "left_trackpad" if !pad.pressed(Button::LeftPadClick) => Some([false; 4]),
+        "right_trackpad" if !pad.pressed(Button::RightPadClick) => Some([false; 4]),
         _ => stick(pad, source).map(|s| {
             [
                 s.y >= STICK_DIRECTION,
@@ -79,6 +84,8 @@ pub(crate) fn pressed(pad: &PadState, source: &str, input: &str) -> bool {
     match (source, input) {
         ("joystick", "click") => pad.pressed(Button::LeftStick),
         ("right_joystick", "click") => pad.pressed(Button::RightStick),
+        ("left_trackpad", "click") => pad.pressed(Button::LeftPadClick),
+        ("right_trackpad", "click") => pad.pressed(Button::RightPadClick),
         ("left_trigger", "click") => pad.left_trigger >= TRIGGER_CLICK,
         ("right_trigger", "click") => pad.right_trigger >= TRIGGER_CLICK,
         ("switch", name) => switch_button(name).is_some_and(|b| pad.pressed(b)),

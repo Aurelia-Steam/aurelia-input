@@ -5,7 +5,7 @@ mod sdl;
 #[cfg(feature = "sdl")]
 pub use sdl::{Change, ControllerInfo, Controllers};
 
-use crate::pad::{Button, PadState, Stick};
+use crate::pad::{Button, PadState, Stick, Touch};
 
 /// SDL_GamepadButton numbers, positional.
 pub const SDL_BUTTONS: [(i32, Button); 20] = [
@@ -30,6 +30,19 @@ pub const SDL_BUTTONS: [(i32, Button); 20] = [
     (18, Button::RightPaddle2),
     (19, Button::LeftPaddle2),
 ];
+
+/// Every SDL_GamepadButton code.
+pub const SDL_BUTTON_COUNT: i32 = 26;
+
+/// SDL touchpad finger to Touch.
+pub fn touch_from_sdl(down: bool, x: f32, y: f32) -> Touch {
+    // SDL: 0..1, top left origin.
+    Touch {
+        touched: down,
+        x: (x * 2.0 - 1.0).clamp(-1.0, 1.0),
+        y: (1.0 - y * 2.0).clamp(-1.0, 1.0),
+    }
+}
 
 /// SDL_GamepadAxis numbers.
 pub mod axis {

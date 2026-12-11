@@ -48,3 +48,12 @@ fn triggers_are_zero_to_one() {
     assert_eq!(pad.left_trigger, 1.0);
     assert_eq!(pad.right_trigger, 0.0);
 }
+
+#[test]
+fn touch_is_centred_and_up_positive() {
+    let centre = touch_from_sdl(true, 0.5, 0.5);
+    assert_eq!((centre.x, centre.y), (0.0, 0.0));
+    let top_left = touch_from_sdl(true, 0.0, 0.0);
+    assert_eq!((top_left.x, top_left.y), (-1.0, 1.0));
+    assert!(!touch_from_sdl(false, 0.2, 0.2).touched);
+}

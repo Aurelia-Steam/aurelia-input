@@ -26,6 +26,8 @@ pub enum Button {
     LeftPaddle2,
     RightPaddle2,
     Capture,
+    LeftPadClick,
+    RightPadClick,
 }
 
 /// Stick axes, -1 to 1.
@@ -34,6 +36,38 @@ pub struct Stick {
     pub x: f32,
     /// Up is positive.
     pub y: f32,
+}
+
+/// Trackpad contact, -1 to 1.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Touch {
+    pub touched: bool,
+    pub x: f32,
+    /// Up is positive.
+    pub y: f32,
+}
+
+impl Touch {
+    /// Position, zero when not touched.
+    pub fn position(&self) -> Stick {
+        if self.touched {
+            Stick {
+                x: self.x,
+                y: self.y,
+            }
+        } else {
+            Stick::default()
+        }
+    }
+}
+
+/// Motion sensor reading, SDL axes.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Motion {
+    /// Radians per second: pitch, yaw, roll.
+    pub gyro: [f32; 3],
+    /// Metres per second squared.
+    pub accel: [f32; 3],
 }
 
 /// One frame of pad input.
@@ -45,6 +79,10 @@ pub struct PadState {
     /// Triggers, 0 to 1.
     pub left_trigger: f32,
     pub right_trigger: f32,
+    pub left_pad: Touch,
+    pub right_pad: Touch,
+    /// None without motion sensors.
+    pub motion: Option<Motion>,
 }
 
 impl PadState {

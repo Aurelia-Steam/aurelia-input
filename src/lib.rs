@@ -16,4 +16,4 @@ pub use configset::{ConfigSet, Selection};
 pub use engine::Engine;
 pub use error::Error;
 pub use manifest::ActionManifest;
-pub use pad::{Button, PadState, Stick};
+pub use pad::{Button, Motion, PadState, Stick, Touch};
