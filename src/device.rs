@@ -26,6 +26,7 @@ pub struct ControllerInfo {
     pub touchpads: i32,
     /// Gyro and accelerometer both on.
     pub motion: bool,
+    pub kind: crate::kind::PadKind,
 }
 
 /// Hotplug result of one update.

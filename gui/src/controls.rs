@@ -1,6 +1,7 @@
 //! Controls page: edit one layout.
 
 use aurelia_input::Layout;
+use aurelia_input::kind::PadKind;
 use aurelia_input::layout::{Action, Bind, Setting, SourceMap, Trigger};
 use aurelia_input::output::keys::{KEYS, MOUSE_BUTTONS};
 use aurelia_input::schema::{self, Check, ModeInfo, SettingInfo, input_alias};
@@ -76,6 +77,7 @@ const STEAM_KINDS: &[(&str, &str)] = &[
 ];
 
 /// A titled binding group.
+#[derive(Clone, Copy)]
 struct Group {
     title: &'static str,
     source: &'static str,
@@ -154,6 +156,145 @@ const BOTTOM: &[Group] = &[
     },
 ];
 
+/// Groups per screen area.
+struct Panel {
+    left: &'static [Group],
+    top: &'static [Group],
+    right: &'static [Group],
+    bottom: &'static [Group],
+}
+
+const TRITON: Panel = Panel {
+    left: &[LEFT_STICK, LEFT_PAD],
+    top: &[DPAD, FACE],
+    right: &[RIGHT_STICK, RIGHT_PAD],
+    bottom: BOTTOM,
+};
+
+const X360: Panel = Panel {
+    left: &[LEFT_STICK],
+    top: &[DPAD, FACE],
+    right: &[RIGHT_STICK],
+    bottom: &[
+        BOTTOM[0],
+        Group {
+            title: "Left Buttons",
+            source: "switch",
+            only: &["left_bumper", "button_menu"],
+        },
+        BOTTOM[2],
+        Group {
+            title: "Right Buttons",
+            source: "switch",
+            only: &["right_bumper", "button_escape"],
+        },
+    ],
+};
+
+const JOYCON_LEFT: Panel = Panel {
+    left: &[Group {
+        title: "Stick",
+        ..LEFT_STICK
+    }],
+    top: &[FACE],
+    right: &[],
+    bottom: &[Group {
+        title: "Buttons",
+        source: "switch",
+        only: &[
+            "left_bumper",
+            "right_bumper",
+            "button_back_left_upper",
+            "button_back_left",
+            "button_escape",
+        ],
+    }],
+};
+
+const JOYCON_RIGHT: Panel = Panel {
+    bottom: &[Group {
+        title: "Buttons",
+        source: "switch",
+        only: &[
+            "left_bumper",
+            "right_bumper",
+            "button_back_right_upper",
+            "button_back_right",
+            "button_escape",
+        ],
+    }],
+    ..JOYCON_LEFT
+};
+
+const PAIR: Panel = Panel {
+    left: &[LEFT_STICK],
+    top: &[
+        Group {
+            title: "Arrow Buttons",
+            ..DPAD
+        },
+        FACE,
+    ],
+    right: &[RIGHT_STICK],
+    bottom: &[
+        Group {
+            title: "ZL",
+            ..BOTTOM[0]
+        },
+        Group {
+            title: "Left Buttons",
+            source: "switch",
+            only: &["left_bumper", "button_menu", "button_capture"],
+        },
+        Group {
+            title: "ZR",
+            ..BOTTOM[2]
+        },
+        Group {
+            title: "Right Buttons",
+            source: "switch",
+            only: &["right_bumper", "button_escape"],
+        },
+    ],
+};
+
+fn panel(kind: PadKind) -> &'static Panel {
+    match kind {
+        PadKind::SteamController => &TRITON,
+        PadKind::Xbox360 | PadKind::Other => &X360,
+        PadKind::JoyConLeft => &JOYCON_LEFT,
+        PadKind::JoyConRight => &JOYCON_RIGHT,
+        PadKind::JoyConPair => &PAIR,
+    }
+}
+
+/// Button names on this controller.
+fn kind_label(kind: PadKind, source: &str, input: &str) -> Option<&'static str> {
+    use PadKind::*;
+    Some(match (kind, source, input) {
+        (Xbox360 | Other, "switch", "button_menu") => "Back",
+        (Xbox360 | Other, "switch", "button_escape") => "Start",
+        (JoyConLeft | JoyConRight, "switch", "left_bumper") => "SL",
+        (JoyConLeft | JoyConRight, "switch", "right_bumper") => "SR",
+        (JoyConLeft, "switch", "button_back_left_upper") => "L",
+        (JoyConLeft, "switch", "button_back_left") => "ZL",
+        (JoyConLeft, "switch", "button_escape") => "Minus (−)",
+        (JoyConRight, "switch", "button_back_right_upper") => "R",
+        (JoyConRight, "switch", "button_back_right") => "ZR",
+        (JoyConRight, "switch", "button_escape") => "Plus (+)",
+        (JoyConPair, "switch", "left_bumper") => "L",
+        (JoyConPair, "switch", "right_bumper") => "R",
+        (JoyConPair, "switch", "button_menu") => "Minus (−)",
+        (JoyConPair, "switch", "button_escape") => "Plus (+)",
+        (JoyConPair, "switch", "button_capture") => "Capture",
+        (JoyConPair, "button_diamond", "button_a") => "South (B)",
+        (JoyConPair, "button_diamond", "button_b") => "East (A)",
+        (JoyConPair, "button_diamond", "button_x") => "West (Y)",
+        (JoyConPair, "button_diamond", "button_y") => "North (X)",
+        _ => return None,
+    })
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum BindTab {
     Gamepad,
@@ -190,6 +331,12 @@ pub struct Controls {
     viewing: Option<SteamRow>,
     /// Applied for the running game.
     running: Option<RunningRow>,
+    /// Steam layouts by controller type.
+    steam_by_kind: Value,
+    /// Controller drawn and edited.
+    pub kind: PadKind,
+    /// Picked by hand; stop following.
+    kind_chosen: bool,
     pub current: Option<String>,
     layout: Layout,
     saved: Layout,
@@ -302,9 +449,27 @@ impl Controls {
         }
     }
 
-    /// Track the game's Steam layout.
+    /// Track controllers and Steam layouts.
     pub fn set_running(&mut self, conn: &mut Conn, status: &Value) {
-        let next: Option<RunningRow> = serde_json::from_value(status["steam_layout"].clone()).ok();
+        if !self.kind_chosen
+            && let Some(kind) = status["controllers"]
+                .as_array()
+                .and_then(|c| c.first())
+                .and_then(|c| serde_json::from_value(c["kind"].clone()).ok())
+        {
+            self.kind = kind;
+        }
+        self.steam_by_kind = status["steam_layouts"].clone();
+        self.follow_running(conn);
+    }
+
+    /// Show this type's game layout.
+    fn follow_running(&mut self, conn: &mut Conn) {
+        let key = serde_json::to_value(self.kind).unwrap_or_default();
+        let entry = key
+            .as_str()
+            .map_or(Value::Null, |k| self.steam_by_kind[k].clone());
+        let next: Option<RunningRow> = serde_json::from_value(entry).ok();
         let changed =
             next.as_ref().map(|r| &r.row.path) != self.running.as_ref().map(|r| &r.row.path);
         self.running = next;
@@ -371,7 +536,7 @@ impl Controls {
         } else if let Some(a) = alias.filter(|a| known(a)) {
             a
         } else {
-            let title = group_title(source, input);
+            let title = group_title(self.kind, source, input);
             self.message = Some((
                 false,
                 format!(
@@ -399,8 +564,9 @@ impl Controls {
             input: input.into(),
             title: format!(
                 "{} › {}",
-                group_title(source, input),
-                input_label(source, mode, input)
+                group_title(self.kind, source, input),
+                kind_label(self.kind, source, input)
+                    .unwrap_or_else(|| input_label(source, mode, input))
             ),
             tab: BindTab::Gamepad,
             search: String::new(),
@@ -413,6 +579,7 @@ impl Controls {
         self.toolbar(ui, conn);
         ui.separator();
         let check = schema::check(&self.layout);
+        let panel = panel(self.kind);
         egui::ScrollArea::vertical().show(ui, |ui| {
             let gap = ui.spacing().item_spacing.x;
             let side = (ui.available_width() * 0.19).clamp(210.0, 250.0);
@@ -422,17 +589,19 @@ impl Controls {
                 ui.allocate_ui(egui::vec2(side, 0.0), |ui| {
                     ui.vertical(|ui| {
                         ui.set_width(side);
-                        self.group(ui, &LEFT_STICK, live);
-                        self.group(ui, &LEFT_PAD, live);
+                        for g in panel.left {
+                            self.group(ui, g, live);
+                        }
                     });
                 });
                 ui.allocate_ui(egui::vec2(middle, 0.0), |ui| {
                     ui.vertical(|ui| {
                         ui.set_width(middle);
+                        let count = panel.top.len() as f32;
                         let face = (side * 1.3).min((middle - gap) / 2.0);
                         ui.horizontal_top(|ui| {
-                            ui.add_space((middle - 2.0 * face - gap) / 2.0);
-                            for g in [&DPAD, &FACE] {
+                            ui.add_space((middle - count * face - (count - 1.0) * gap) / 2.0);
+                            for g in panel.top {
                                 ui.allocate_ui(egui::vec2(face, 0.0), |ui| {
                                     ui.vertical(|ui| {
                                         ui.set_width(face);
@@ -457,7 +626,7 @@ impl Controls {
                                     conn.call("input.capture", json!({ "enabled": self.listen }));
                             }
                             let selected = self.focus.clone();
-                            if let Some(ctl) = pad::show(ui, live, selected.as_deref()) {
+                            if let Some(ctl) = pad::show(ui, live, selected.as_deref(), self.kind) {
                                 self.focus = Some(ctl.source.to_string());
                                 if let Some(input) = ctl.input {
                                     let prev = self.listen;
@@ -474,19 +643,22 @@ impl Controls {
                 ui.allocate_ui(egui::vec2(side, 0.0), |ui| {
                     ui.vertical(|ui| {
                         ui.set_width(side);
-                        self.group(ui, &RIGHT_STICK, live);
-                        self.group(ui, &RIGHT_PAD, live);
+                        for g in panel.right {
+                            self.group(ui, g, live);
+                        }
                     });
                 });
             });
             ui.add_space(4.0);
             // Narrow boxes, centred under controller.
             let cell = side.min((ui.available_width() - 3.0 * gap) / 4.0 - 14.0);
+            let count = panel.bottom.len() as f32;
             ui.horizontal_top(|ui| {
                 ui.add_space(
-                    ((ui.available_width() - 4.0 * (cell + 14.0) - 3.0 * gap) / 2.0).max(0.0),
+                    ((ui.available_width() - count * (cell + 14.0) - (count - 1.0) * gap) / 2.0)
+                        .max(0.0),
                 );
-                for g in BOTTOM {
+                for g in panel.bottom {
                     ui.allocate_ui(egui::vec2(cell, 0.0), |ui| {
                         ui.vertical(|ui| {
                             ui.set_width(cell);
@@ -669,6 +841,22 @@ impl Controls {
             });
         });
         ui.horizontal(|ui| {
+            ui.label(RichText::new("Gamepad").strong());
+            let before = self.kind;
+            egui::ComboBox::from_id_salt("gamepad-kind")
+                .width(180.0)
+                .selected_text(self.kind.label())
+                .show_ui(ui, |ui| {
+                    for kind in PadKind::ALL {
+                        ui.selectable_value(&mut self.kind, kind, kind.label());
+                    }
+                });
+            if self.kind != before {
+                self.kind_chosen = true;
+                self.focus = None;
+                self.follow_running(conn);
+            }
+            ui.add_space(12.0);
             ui.label("Name");
             ui.add(egui::TextEdit::singleline(&mut self.layout.name).desired_width(240.0));
             if let Some((ok, text)) = &self.message {
@@ -826,7 +1014,9 @@ impl Controls {
         let held = live.is_held(source, Some(input))
             || input_alias(source, input).is_some_and(|a| live.is_held(source, Some(a)));
         ui.vertical_centered(|ui| {
-            let label = RichText::new(input_label(source, mode, input)).size(12.0);
+            let name = kind_label(self.kind, source, input)
+                .unwrap_or_else(|| input_label(source, mode, input));
+            let label = RichText::new(name).size(12.0);
             let label = if held {
                 label.color(theme::ACCENT).strong()
             } else {
@@ -1199,19 +1389,13 @@ fn setting_cell(ui: &mut Ui, map: &mut SourceMap, source: &str, s: &SettingInfo)
     });
 }
 
-fn group_title(source: &str, input: &str) -> &'static str {
-    [
-        &LEFT_STICK,
-        &FACE,
-        &RIGHT_STICK,
-        &DPAD,
-        &LEFT_PAD,
-        &RIGHT_PAD,
-    ]
-    .into_iter()
-    .chain(BOTTOM)
-    .find(|g| g.source == source && (g.only.is_empty() || g.only.contains(&input)))
-    .map_or("Control", |g| g.title)
+fn group_title(kind: PadKind, source: &str, input: &str) -> &'static str {
+    let p = panel(kind);
+    [p.left, p.top, p.right, p.bottom]
+        .into_iter()
+        .flatten()
+        .find(|g| g.source == source && (g.only.is_empty() || g.only.contains(&input)))
+        .map_or("Control", |g| g.title)
 }
 
 fn result_text(r: Result<serde_json::Value, String>, ok: &str) -> (bool, String) {

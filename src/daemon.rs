@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use crate::config::ControllerConfig;
 use crate::device::{Change, ControllerInfo};
 use crate::engine::{Engine, Output, PadSide, input_pressed};
+use crate::kind::PadKind;
 use crate::layout::Layout;
 use crate::mode::{Mode, ModeSwitch};
 use crate::output::{VirtualDesktop, VirtualPad, is_virtual};
@@ -71,20 +72,18 @@ struct Session {
 }
 
 impl Session {
-    fn json(&self, resolved: &str, steam: Value) -> Value {
+    fn json(&self, resolved: &str, steam: Value, by_kind: Value) -> Value {
         json!({
             "game": self.game,
             "layout": resolved,
             "steam_layout": steam,
+            "steam_layouts": by_kind,
             "pid": self.pid,
             "started": self.started,
             "detected": self.detected,
         })
     }
 }
-
-/// Controller type Steam layouts target.
-const STEAM_CONTROLLER: &str = "controller_triton";
 
 /// Steam layout picked for a game.
 struct SteamPick {
@@ -103,6 +102,12 @@ struct Slot {
     pad: Option<VirtualPad>,
     /// Number in the pad's name.
     pad_index: u8,
+    kind: PadKind,
+}
+
+/// PadKind's JSON name.
+fn kind_key(kind: PadKind) -> String {
+    json!(kind).as_str().unwrap_or_default().to_string()
 }
 
 fn now_secs() -> u64 {
@@ -120,6 +125,7 @@ fn controller_json(c: &ControllerInfo) -> Value {
         "path": c.path,
         "touchpads": c.touchpads,
         "motion": c.motion,
+        "kind": c.kind,
     })
 }
 
@@ -170,7 +176,7 @@ struct Daemon {
     gamepad_id: String,
     gamepad_config: Option<ControllerConfig>,
     /// Steam's layout for this game.
-    gamepad_steam: Option<SteamPick>,
+    gamepad_steam: HashMap<PadKind, SteamPick>,
     slots: HashMap<u32, Slot>,
     session: Option<Session>,
     conns: HashMap<ConnId, Conn>,
@@ -205,7 +211,7 @@ pub fn run(options: Options) -> Result<(), String> {
         desktop_config: ControllerConfig::default(),
         gamepad_id: PASSTHROUGH.into(),
         gamepad_config: None,
-        gamepad_steam: None,
+        gamepad_steam: HashMap::new(),
         slots: HashMap::new(),
         session: None,
         conns: HashMap::new(),
@@ -326,7 +332,7 @@ impl Daemon {
                 Change::Added(c) if is_virtual(c.vendor, c.product, c.version) => {}
                 Change::Added(c) => {
                     eprintln!("aurelia-input: + {} ({})", c.name, c.path);
-                    let mut slot = self.new_slot();
+                    let mut slot = self.new_slot(c.kind);
                     let index = self.free_pad_index();
                     slot.pad = VirtualPad::create_as(self.pads.pad_identity(index))
                         .inspect_err(|e| eprintln!("aurelia-input: virtual pad unavailable: {e}"))
@@ -463,7 +469,7 @@ impl Daemon {
             .unwrap_or(u8::MAX)
     }
 
-    fn new_slot(&self) -> Slot {
+    fn new_slot(&self, kind: PadKind) -> Slot {
         let tuned = |config: &ControllerConfig| {
             let mut engine = Engine::new(config.clone());
             engine.set_tuning(self.settings.tuning);
@@ -471,11 +477,15 @@ impl Daemon {
         };
         Slot {
             desktop: tuned(&self.desktop_config),
-            gamepad: self.gamepad_config.as_ref().map(tuned),
+            gamepad: match self.gamepad_steam.get(&kind) {
+                Some(steam) => Some(tuned(&steam.config)),
+                None => self.gamepad_config.as_ref().map(tuned),
+            },
             held: BTreeSet::new(),
             last_state: None,
             pad: None,
             pad_index: 0,
+            kind,
         }
     }
 
@@ -502,17 +512,28 @@ impl Daemon {
         }
     }
 
-    /// Steam's layout for the running game.
-    fn steam_pick(&self) -> Option<SteamPick> {
-        if !self.settings.steam_game_layouts || self.chosen_gamepad().is_some() {
-            return None;
-        }
-        let game = self.session.as_ref()?.game.as_ref()?;
+    /// Steam's layouts for the running game.
+    fn steam_picks(&self) -> HashMap<PadKind, SteamPick> {
+        let game = self.session.as_ref().and_then(|s| s.game.as_ref());
         let app = game
-            .strip_prefix(crate::process::STEAM_PREFIX)?
-            .parse()
-            .ok()?;
-        let pick = crate::steam_layouts::for_app(app, STEAM_CONTROLLER)?;
+            .and_then(|g| g.strip_prefix(crate::process::STEAM_PREFIX))
+            .and_then(|a| a.parse().ok());
+        let (Some(game), Some(app)) = (game, app) else {
+            return HashMap::new();
+        };
+        if !self.settings.steam_game_layouts || self.chosen_gamepad().is_some() {
+            return HashMap::new();
+        }
+        PadKind::ALL
+            .into_iter()
+            .chain([PadKind::Other])
+            .filter_map(|kind| Some((kind, Self::steam_pick(game, app, kind)?)))
+            .collect()
+    }
+
+    /// One controller type's Steam layout.
+    fn steam_pick(game: &str, app: u32, kind: PadKind) -> Option<SteamPick> {
+        let pick = crate::steam_layouts::for_app(app, kind)?;
         let loaded = std::fs::read_to_string(&pick.layout.path)
             .map_err(|e| e.to_string())
             .and_then(|t| ControllerConfig::parse(&t).map_err(|e| e.to_string()))
@@ -520,8 +541,10 @@ impl Daemon {
         match loaded {
             Ok(imported) => {
                 eprintln!(
-                    "aurelia-input: {game}: {} ({})",
-                    pick.layout.title, pick.reason
+                    "aurelia-input: {game}, {}: {} ({})",
+                    kind.label(),
+                    pick.layout.title,
+                    pick.reason
                 );
                 Some(SteamPick {
                     config: imported.layout.to_config(),
@@ -529,17 +552,43 @@ impl Daemon {
                 })
             }
             Err(e) => {
-                eprintln!("aurelia-input: {game}: Steam layout unusable: {e}");
+                eprintln!(
+                    "aurelia-input: {game}, {}: Steam layout unusable: {e}",
+                    kind.label()
+                );
                 None
             }
         }
     }
 
+    /// First controller's type, else Triton.
+    fn primary_kind(&self) -> PadKind {
+        let first = self.slots.iter().min_by_key(|(id, _)| **id);
+        first.map_or(PadKind::SteamController, |(_, s)| s.kind)
+    }
+
     /// Applied Steam layout, for clients.
     fn steam_json(&self) -> Value {
         self.gamepad_steam
-            .as_ref()
+            .get(&self.primary_kind())
             .map_or(Value::Null, |s| json!(s.pick))
+    }
+
+    /// Steam layouts by controller type.
+    fn steam_map_json(&self) -> Value {
+        let map: serde_json::Map<String, Value> = self
+            .gamepad_steam
+            .iter()
+            .map(|(kind, s)| (kind_key(*kind), json!(s.pick)))
+            .collect();
+        Value::Object(map)
+    }
+
+    /// Gamepad layout id clients see.
+    fn shown_gamepad_id(&self) -> String {
+        self.gamepad_steam
+            .get(&self.primary_kind())
+            .map_or_else(|| self.gamepad_id.clone(), |s| s.pick.layout.id.clone())
     }
 
     /// Rebuild engines from current layouts.
@@ -554,22 +603,17 @@ impl Daemon {
         };
         self.desktop_id = desktop.0;
         self.desktop_config = desktop.1.to_config();
-        self.gamepad_steam = self.steam_pick();
-        if let Some(steam) = &self.gamepad_steam {
-            self.gamepad_id = steam.pick.layout.id.clone();
-            self.gamepad_config = Some(steam.config.clone());
-        } else {
-            self.gamepad_id = self.resolve_gamepad();
-            self.gamepad_config = self
-                .store
-                .layout(&self.gamepad_id)
-                .ok()
-                .map(|l| l.to_config());
-        }
+        self.gamepad_steam = self.steam_picks();
+        self.gamepad_id = self.resolve_gamepad();
+        self.gamepad_config = self
+            .store
+            .layout(&self.gamepad_id)
+            .ok()
+            .map(|l| l.to_config());
         // Keep pads; swap engines only.
-        let ids: Vec<u32> = self.slots.keys().copied().collect();
-        for id in ids {
-            let fresh = self.new_slot();
+        let slots: Vec<(u32, PadKind)> = self.slots.iter().map(|(id, s)| (*id, s.kind)).collect();
+        for (id, kind) in slots {
+            let fresh = self.new_slot(kind);
             if let Some(slot) = self.slots.get_mut(&id) {
                 slot.desktop = fresh.desktop;
                 slot.gamepad = fresh.gamepad;
@@ -636,9 +680,13 @@ impl Daemon {
     }
 
     fn session_json(&self) -> Value {
-        self.session
-            .as_ref()
-            .map_or(Value::Null, |s| s.json(&self.gamepad_id, self.steam_json()))
+        self.session.as_ref().map_or(Value::Null, |s| {
+            s.json(
+                &self.shown_gamepad_id(),
+                self.steam_json(),
+                self.steam_map_json(),
+            )
+        })
     }
 
     fn end_session(&mut self, reason: &str) {
@@ -741,7 +789,7 @@ impl Daemon {
     fn tray_detail(&self) {
         #[cfg(feature = "tray")]
         if let Some(tray) = &self.tray {
-            let name = match &self.gamepad_steam {
+            let name = match self.gamepad_steam.get(&self.primary_kind()) {
                 Some(s) => format!("{} (Steam)", s.pick.layout.title),
                 None => self
                     .store
@@ -760,8 +808,9 @@ impl Daemon {
         json!({
             "mode": self.switch.mode(),
             "desktop_layout": self.desktop_id,
-            "gamepad_layout": self.gamepad_id,
+            "gamepad_layout": self.shown_gamepad_id(),
             "steam_layout": self.steam_json(),
+            "steam_layouts": self.steam_map_json(),
             "session": self.session_json(),
             "controllers": self.controllers_json(),
             "capture": self.capturing(),

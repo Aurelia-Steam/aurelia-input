@@ -142,18 +142,18 @@ Any other id, such as `heroic:legendary:Quail`, only applies through `session.st
 
   A missing layout falls back to `passthrough`.
 
-  Steam's layout is looked up the way Steam picks one for the Steam Controller (2026). The most recently logged-in account comes first.
-  1. Your choice in `configset_controller_triton.vdf`: your own save, a workshop config or a template.
-  2. Your saved layout for the game with `controller_type` `controller_triton`.
+  Steam's layout is looked up per controller type, the way Steam picks one. Each controller then runs its own type's layout. The types and Steam's names for them are `steam_controller` (`controller_triton`), `xbox360` (`controller_xbox360`), `joy_con_left` and `joy_con_right` (`controller_switch_joycon_left`/`_right`), `joy_con_pair` (`controller_switch_pro`) and `other` (`controller_xboxone`). The most recently logged-in account comes first.
+  1. Your choice in `configset_<steam name>.vdf`: your own save, a workshop config or a template.
+  2. Your saved layout for the game with that `controller_type`.
   3. The game's default from `appcache/appinfo.vdf` (`steamcontrollertemplateindex`):
      - 1 is the developer's workshop config, found in `steamapps/workshop/content/241100`;
      - 13 is the game's own Steam Input manifest;
      - 2 and 12 are `gamepad_fps`, 4 and 5 `gamepad_joystick`, 6 `wasd`, anything else `gamepad+mouse`.
 
-     Templates come from the Steam Deck family first, since Steam has none for the Triton, then Xbox One. This index table comes from community projects, not from Valve.
+     Templates come from the controller's own family first. The Triton has none, so it uses the Steam Deck family, then Xbox One. A Joy-Con pair uses Switch Pro. This index table comes from community projects, not from Valve.
   4. A saved layout for another controller.
 
-  The file is converted when the session starts and is never written to the store. `status.steam_layout` and `session.steam_layout` show it as a `steam.layouts` row plus `reason`, and `gamepad_layout` is then its id.
+  The file is converted when the session starts and is never written to the store. `status.steam_layout` and `session.steam_layout` show the first controller's pick as a `steam.layouts` row plus `reason`, and `gamepad_layout` is then its id. `steam_layouts` maps every type to its pick.
 - Pass the game's `pid` so the session ends by itself when that process exits; the daemon checks once a second. Otherwise call `session.stop`.
 - `session.start` switches to gamepad mode unless you pass `mode`.
 
@@ -185,9 +185,9 @@ Params are a JSON object; `{}` or omitted when none are needed.
 | `hello` | — | name, version, protocol, schema, topics |
 | `steam.layouts` | — | Every layout Steam keeps on disk: `[{kind, title, path, app?, game?, controller?, id}]`. `kind` is `preset` (controller_base/templates), `default` (Steam's own desktop, chord and Big Picture configs), `user` (your saved layouts per game from `Steam Controller Configs/<account>/config/<app>/`) or `workshop` (downloaded configs; `app` comes from your configsets). Files without presets are left out. |
 | `steam.layout` | `path`, `set?` | One of those files converted, not saved: `{layout, warnings}`. Only paths inside a Steam install are accepted. |
-| `status` | — | `mode`, `desktop_layout`, `gamepad_layout` (resolved ids), `session`, `controllers`, `capture`, `virtual_devices` (shared keyboard and mouse), `virtual_pads` (one per connected controller), `input_backend` (the one running), `steam_layout` (Steam's layout applied for the running game, or null), `held_hidraw` (puck hidraw nodes held open, `steam` backend only), `build` (changes with every rebuild), `store` |
+| `status` | — | `mode`, `desktop_layout`, `gamepad_layout` (resolved ids), `session`, `controllers`, `capture`, `virtual_devices` (shared keyboard and mouse), `virtual_pads` (one per connected controller), `input_backend` (the one running), `steam_layout` (Steam's layout applied for the running game, or null), `steam_layouts` (the same per controller type), `held_hidraw` (puck hidraw nodes held open, `steam` backend only), `build` (changes with every rebuild), `store` |
 | `schema.get` | — | the [schema](#schema) |
-| `controllers.list` | — | `[{id, name, vendor, product, path, touchpads, motion}]` |
+| `controllers.list` | — | `[{id, name, vendor, product, path, touchpads, motion, kind}]`. `kind` is the controller type (see above), from SDL's gamepad type. Trackpad haptics, tones and the LED go to Steam Controllers only; other pads get a short rumble as the mode chime. |
 | `layouts.list` | — | `[{id, name, description?, origin}]` |
 | `layouts.get` | `{id}` | layout |
 | `layouts.check` | `{layout}` | `{errors: [..], warnings: [..]}` |

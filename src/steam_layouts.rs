@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::configset::{ConfigSet, Selection};
+use crate::kind::PadKind;
 
 /// Where a Steam layout comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -377,12 +378,13 @@ pub struct GamePick {
 }
 
 /// Choice, own save, default, other saves.
-pub fn for_app(app: u32, controller: &str) -> Option<GamePick> {
-    for_app_in(&roots(), app, controller)
+pub fn for_app(app: u32, kind: PadKind) -> Option<GamePick> {
+    for_app_in(&roots(), app, kind)
 }
 
 /// for_app over given Steam roots.
-fn for_app_in(roots: &[PathBuf], app: u32, controller: &str) -> Option<GamePick> {
+fn for_app_in(roots: &[PathBuf], app: u32, kind: PadKind) -> Option<GamePick> {
+    let controller = kind.steam_type();
     let names = roots.iter().flat_map(|r| game_names(r)).collect();
     for root in roots {
         let root = root.as_path();
@@ -395,7 +397,7 @@ fn for_app_in(roots: &[PathBuf], app: u32, controller: &str) -> Option<GamePick>
                     .iter()
                     .find_map(|c| own_save(c, app, Some(controller), &names))
             })
-            .or_else(|| steam_default(root, app, controller, &names))
+            .or_else(|| steam_default(root, app, kind, &names))
             .or_else(|| accounts.iter().find_map(|c| own_save(c, app, None, &names)));
         if pick.is_some() {
             return pick;
@@ -506,9 +508,10 @@ fn own_save(
 fn steam_default(
     root: &Path,
     app: u32,
-    controller: &str,
+    kind: PadKind,
     names: &HashMap<u32, String>,
 ) -> Option<GamePick> {
+    let controller = kind.steam_type();
     let info = crate::appinfo::input_config(&root.join("appcache/appinfo.vdf"), app)?;
     let index = info.template_index?;
     let developer = || {
@@ -543,7 +546,7 @@ fn steam_default(
                 6 => "wasd.vdf",
                 _ => "gamepad+mouse.vdf",
             };
-            let layout = default_template(root, controller, name)?;
+            let layout = default_template(root, kind, name)?;
             (layout, "Steam default".to_string())
         }
     };
@@ -618,10 +621,9 @@ fn workshop_file(root: &Path, id: u64) -> Option<SteamLayout> {
     })
 }
 
-/// Closest family's template; Triton is Deck-like.
-fn default_template(root: &Path, controller: &str, name: &str) -> Option<SteamLayout> {
-    let own = controller.strip_prefix("controller_").unwrap_or(controller);
-    [own, "neptune", "xboxone"]
+/// Closest family's template, then generic.
+fn default_template(root: &Path, kind: PadKind, name: &str) -> Option<SteamLayout> {
+    kind.template_families()
         .iter()
         .map(|family| format!("controller_{family}_{name}"))
         .chain([name.to_string()])

@@ -9,6 +9,8 @@ use egui::{
 };
 use serde_json::Value;
 
+use aurelia_input::kind::PadKind;
+
 use crate::theme;
 
 /// Height per unit of width.
@@ -124,7 +126,7 @@ const STEAM: (f32, f32) = (0.5, 0.212);
 const TILT: f32 = 0.1;
 
 /// Steam Controller (2026) controls.
-pub const CONTROLS: &[Control] = &[
+const TRITON_CONTROLS: &[Control] = &[
     c(
         "left_trigger",
         Some("click"),
@@ -304,6 +306,528 @@ pub const CONTROLS: &[Control] = &[
     ),
 ];
 
+/// Body outline piece.
+enum Outline {
+    /// Spline points and fan centre.
+    Spline(&'static [(f32, f32)], (f32, f32)),
+    /// Centre, half size, corner radius.
+    Rounded((f32, f32), (f32, f32), f32),
+}
+
+/// Logo in the middle.
+#[derive(Clone, Copy)]
+enum Badge {
+    Steam((f32, f32)),
+    Xbox((f32, f32)),
+    None,
+}
+
+/// One controller drawing.
+struct Model {
+    outlines: &'static [Outline],
+    contour: &'static [(f32, f32)],
+    controls: &'static [Control],
+    /// D-pad cross centre, arm length.
+    cross: Option<((f32, f32), f32)>,
+    badge: Badge,
+    /// Gyro view centre.
+    gyro: Option<(f32, f32)>,
+    /// Height per width, upward shift.
+    aspect: f32,
+    top: f32,
+}
+
+const TRITON: Model = Model {
+    outlines: &[Outline::Spline(SILHOUETTE, (0.5, 0.35))],
+    contour: CONTOUR,
+    controls: TRITON_CONTROLS,
+    cross: Some((DPAD, ARM)),
+    badge: Badge::Steam(STEAM),
+    gyro: Some((0.5, 0.345)),
+    aspect: ASPECT,
+    top: TOP,
+};
+
+/// Xbox 360 front outline.
+const X360_BODY: &[(f32, f32)] = &[
+    (0.5, 0.115),
+    (0.66, 0.11),
+    (0.78, 0.125),
+    (0.86, 0.165),
+    (0.91, 0.24),
+    (0.94, 0.35),
+    (0.96, 0.48),
+    (0.95, 0.59),
+    (0.91, 0.66),
+    (0.85, 0.68),
+    (0.79, 0.64),
+    (0.73, 0.55),
+    (0.66, 0.49),
+    (0.5, 0.48),
+    (0.34, 0.49),
+    (0.27, 0.55),
+    (0.21, 0.64),
+    (0.15, 0.68),
+    (0.09, 0.66),
+    (0.05, 0.59),
+    (0.04, 0.48),
+    (0.06, 0.35),
+    (0.09, 0.24),
+    (0.14, 0.165),
+    (0.22, 0.125),
+    (0.34, 0.11),
+];
+
+const X360_DPAD: (f32, f32) = (0.36, 0.39);
+const X360_FACE: (f32, f32) = (0.75, 0.25);
+const X360_GAP: f32 = 0.05;
+const X360_ARM: f32 = 0.04;
+const X360_BUTTON: (f32, f32) = (0.055, 0.055);
+
+const X360_CONTROLS: &[Control] = &[
+    c(
+        "left_trigger",
+        Some("click"),
+        "LT",
+        Trigger,
+        (0.14, 0.06),
+        (0.075, 0.04),
+    ),
+    c(
+        "right_trigger",
+        Some("click"),
+        "RT",
+        Trigger,
+        (0.86, 0.06),
+        (0.075, 0.04),
+    ),
+    c(
+        "switch",
+        Some("left_bumper"),
+        "LB",
+        Bumper,
+        (0.25, 0.115),
+        (0.17, 0.064),
+    ),
+    c(
+        "switch",
+        Some("right_bumper"),
+        "RB",
+        Bumper,
+        (0.75, 0.115),
+        (0.17, 0.064),
+    ),
+    c("joystick", None, "", Stick, (0.25, 0.25), (0.11, 0.11)),
+    c(
+        "right_joystick",
+        None,
+        "",
+        Stick,
+        (0.63, 0.39),
+        (0.11, 0.11),
+    ),
+    c(
+        "dpad",
+        Some("dpad_north"),
+        "",
+        Arm,
+        (X360_DPAD.0, X360_DPAD.1 - X360_ARM),
+        (X360_ARM, X360_ARM),
+    ),
+    c(
+        "dpad",
+        Some("dpad_south"),
+        "",
+        Arm,
+        (X360_DPAD.0, X360_DPAD.1 + X360_ARM),
+        (X360_ARM, X360_ARM),
+    ),
+    c(
+        "dpad",
+        Some("dpad_west"),
+        "",
+        Arm,
+        (X360_DPAD.0 - X360_ARM, X360_DPAD.1),
+        (X360_ARM, X360_ARM),
+    ),
+    c(
+        "dpad",
+        Some("dpad_east"),
+        "",
+        Arm,
+        (X360_DPAD.0 + X360_ARM, X360_DPAD.1),
+        (X360_ARM, X360_ARM),
+    ),
+    c(
+        "button_diamond",
+        Some("button_y"),
+        "Y",
+        Round,
+        (X360_FACE.0, X360_FACE.1 - X360_GAP),
+        X360_BUTTON,
+    ),
+    c(
+        "button_diamond",
+        Some("button_a"),
+        "A",
+        Round,
+        (X360_FACE.0, X360_FACE.1 + X360_GAP),
+        X360_BUTTON,
+    ),
+    c(
+        "button_diamond",
+        Some("button_x"),
+        "X",
+        Round,
+        (X360_FACE.0 - X360_GAP, X360_FACE.1),
+        X360_BUTTON,
+    ),
+    c(
+        "button_diamond",
+        Some("button_b"),
+        "B",
+        Round,
+        (X360_FACE.0 + X360_GAP, X360_FACE.1),
+        X360_BUTTON,
+    ),
+    c(
+        "switch",
+        Some("button_menu"),
+        "◀",
+        Pill,
+        (0.41, 0.25),
+        (0.05, 0.026),
+    ),
+    c(
+        "switch",
+        Some("button_escape"),
+        "▶",
+        Pill,
+        (0.59, 0.25),
+        (0.05, 0.026),
+    ),
+];
+
+const X360: Model = Model {
+    outlines: &[Outline::Spline(X360_BODY, (0.5, 0.33))],
+    contour: &[],
+    controls: X360_CONTROLS,
+    cross: Some((X360_DPAD, X360_ARM)),
+    badge: Badge::Xbox((0.5, 0.24)),
+    gyro: None,
+    aspect: ASPECT,
+    top: TOP,
+};
+
+/// Sideways Joy-Con body.
+const JOYCON_BODY: Outline = Outline::Rounded((0.5, 0.36), (0.33, 0.17), 0.15);
+const JOYCON_FACE: (f32, f32) = (0.66, 0.36);
+const JOYCON_GAP: f32 = 0.058;
+
+/// Sideways face buttons, Xbox positions.
+const fn joycon_face() -> [Control; 4] {
+    let size = (0.056, 0.056);
+    let (x, y) = JOYCON_FACE;
+    [
+        c(
+            "button_diamond",
+            Some("button_y"),
+            "Y",
+            Round,
+            (x, y - JOYCON_GAP),
+            size,
+        ),
+        c(
+            "button_diamond",
+            Some("button_a"),
+            "A",
+            Round,
+            (x, y + JOYCON_GAP),
+            size,
+        ),
+        c(
+            "button_diamond",
+            Some("button_x"),
+            "X",
+            Round,
+            (x - JOYCON_GAP, y),
+            size,
+        ),
+        c(
+            "button_diamond",
+            Some("button_b"),
+            "B",
+            Round,
+            (x + JOYCON_GAP, y),
+            size,
+        ),
+    ]
+}
+
+const JOYCON_STICK: Control = c("joystick", None, "", Stick, (0.33, 0.36), (0.12, 0.12));
+const JOYCON_SL: Control = c(
+    "switch",
+    Some("left_bumper"),
+    "SL",
+    Bumper,
+    (0.37, 0.185),
+    (0.13, 0.06),
+);
+const JOYCON_SR: Control = c(
+    "switch",
+    Some("right_bumper"),
+    "SR",
+    Bumper,
+    (0.63, 0.185),
+    (0.13, 0.06),
+);
+
+const JOYCON_LEFT_CONTROLS: &[Control] = &{
+    let f = joycon_face();
+    [
+        JOYCON_SL,
+        JOYCON_SR,
+        JOYCON_STICK,
+        f[0],
+        f[1],
+        f[2],
+        f[3],
+        c(
+            "switch",
+            Some("button_escape"),
+            "−",
+            Pill,
+            (0.24, 0.255),
+            (0.045, 0.024),
+        ),
+        c(
+            "switch",
+            Some("button_back_left_upper"),
+            "L",
+            Grip,
+            (0.13, 0.3),
+            (0.06, 0.034),
+        ),
+        c(
+            "switch",
+            Some("button_back_left"),
+            "ZL",
+            Grip,
+            (0.13, 0.42),
+            (0.06, 0.034),
+        ),
+    ]
+};
+
+const JOYCON_RIGHT_CONTROLS: &[Control] = &{
+    let f = joycon_face();
+    [
+        JOYCON_SL,
+        JOYCON_SR,
+        JOYCON_STICK,
+        f[0],
+        f[1],
+        f[2],
+        f[3],
+        c(
+            "switch",
+            Some("button_escape"),
+            "+",
+            Pill,
+            (0.76, 0.255),
+            (0.045, 0.024),
+        ),
+        c(
+            "switch",
+            Some("button_back_right_upper"),
+            "R",
+            Grip,
+            (0.87, 0.3),
+            (0.06, 0.034),
+        ),
+        c(
+            "switch",
+            Some("button_back_right"),
+            "ZR",
+            Grip,
+            (0.87, 0.42),
+            (0.06, 0.034),
+        ),
+    ]
+};
+
+const JOYCON_LEFT: Model = Model {
+    outlines: &[JOYCON_BODY],
+    contour: &[],
+    controls: JOYCON_LEFT_CONTROLS,
+    cross: None,
+    badge: Badge::None,
+    gyro: Some((0.5, 0.62)),
+    aspect: 0.54,
+    top: -0.15,
+};
+
+const JOYCON_RIGHT: Model = Model {
+    controls: JOYCON_RIGHT_CONTROLS,
+    ..JOYCON_LEFT
+};
+
+const PAIR_LEFT: (f32, f32) = (0.39, 0.37);
+const PAIR_RIGHT: (f32, f32) = (0.61, 0.37);
+const PAIR_GAP: f32 = 0.046;
+const PAIR_BUTTON: (f32, f32) = (0.046, 0.046);
+
+/// Joy-Cons side by side.
+const PAIR_CONTROLS: &[Control] = &[
+    c(
+        "left_trigger",
+        Some("click"),
+        "ZL",
+        Trigger,
+        (0.3, 0.06),
+        (0.075, 0.04),
+    ),
+    c(
+        "right_trigger",
+        Some("click"),
+        "ZR",
+        Trigger,
+        (0.7, 0.06),
+        (0.075, 0.04),
+    ),
+    c(
+        "switch",
+        Some("left_bumper"),
+        "L",
+        Bumper,
+        (0.39, 0.125),
+        (0.15, 0.06),
+    ),
+    c(
+        "switch",
+        Some("right_bumper"),
+        "R",
+        Bumper,
+        (0.61, 0.125),
+        (0.15, 0.06),
+    ),
+    c("joystick", None, "", Stick, (0.39, 0.23), (0.1, 0.1)),
+    c("right_joystick", None, "", Stick, (0.61, 0.43), (0.1, 0.1)),
+    c(
+        "dpad",
+        Some("dpad_north"),
+        "▲",
+        Round,
+        (PAIR_LEFT.0, 0.43 - PAIR_GAP),
+        PAIR_BUTTON,
+    ),
+    c(
+        "dpad",
+        Some("dpad_south"),
+        "▼",
+        Round,
+        (PAIR_LEFT.0, 0.43 + PAIR_GAP),
+        PAIR_BUTTON,
+    ),
+    c(
+        "dpad",
+        Some("dpad_west"),
+        "◀",
+        Round,
+        (PAIR_LEFT.0 - PAIR_GAP, 0.43),
+        PAIR_BUTTON,
+    ),
+    c(
+        "dpad",
+        Some("dpad_east"),
+        "▶",
+        Round,
+        (PAIR_LEFT.0 + PAIR_GAP, 0.43),
+        PAIR_BUTTON,
+    ),
+    // Nintendo letters, SDL positions.
+    c(
+        "button_diamond",
+        Some("button_y"),
+        "X",
+        Round,
+        (PAIR_RIGHT.0, 0.23 - PAIR_GAP),
+        PAIR_BUTTON,
+    ),
+    c(
+        "button_diamond",
+        Some("button_a"),
+        "B",
+        Round,
+        (PAIR_RIGHT.0, 0.23 + PAIR_GAP),
+        PAIR_BUTTON,
+    ),
+    c(
+        "button_diamond",
+        Some("button_x"),
+        "Y",
+        Round,
+        (PAIR_RIGHT.0 - PAIR_GAP, 0.23),
+        PAIR_BUTTON,
+    ),
+    c(
+        "button_diamond",
+        Some("button_b"),
+        "A",
+        Round,
+        (PAIR_RIGHT.0 + PAIR_GAP, 0.23),
+        PAIR_BUTTON,
+    ),
+    c(
+        "switch",
+        Some("button_menu"),
+        "−",
+        Pill,
+        (0.45, 0.17),
+        (0.04, 0.022),
+    ),
+    c(
+        "switch",
+        Some("button_escape"),
+        "+",
+        Pill,
+        (0.55, 0.17),
+        (0.04, 0.022),
+    ),
+    c(
+        "switch",
+        Some("button_capture"),
+        "◻",
+        Pill,
+        (0.42, 0.55),
+        (0.04, 0.03),
+    ),
+];
+
+const PAIR: Model = Model {
+    outlines: &[
+        Outline::Rounded(PAIR_LEFT, (0.1, 0.25), 0.07),
+        Outline::Rounded(PAIR_RIGHT, (0.1, 0.25), 0.07),
+    ],
+    contour: &[],
+    controls: PAIR_CONTROLS,
+    cross: None,
+    badge: Badge::None,
+    gyro: Some((0.5, 0.67)),
+    aspect: 0.71,
+    top: TOP,
+};
+
+fn model(kind: PadKind) -> &'static Model {
+    match kind {
+        PadKind::SteamController => &TRITON,
+        PadKind::Xbox360 | PadKind::Other => &X360,
+        PadKind::JoyConLeft => &JOYCON_LEFT,
+        PadKind::JoyConRight => &JOYCON_RIGHT,
+        PadKind::JoyConPair => &PAIR,
+    }
+}
+
 /// Live input from daemon events.
 #[derive(Default)]
 pub struct Live {
@@ -345,11 +869,12 @@ impl Live {
 
 struct Canvas {
     frame: Rect,
+    top: f32,
 }
 
 impl Canvas {
     fn at(&self, (x, y): (f32, f32)) -> Pos2 {
-        self.frame.min + vec2(x, y + TOP) * self.frame.width()
+        self.frame.min + vec2(x, y + self.top) * self.frame.width()
     }
 
     fn len(&self, v: f32) -> f32 {
@@ -425,36 +950,49 @@ fn rounded(centre: Pos2, half: Vec2, radius: f32, angle: f32) -> Vec<Pos2> {
 }
 
 /// Body fill, outline and contour.
-fn body(p: &egui::Painter, cv: &Canvas) {
-    let points: Vec<Pos2> = SILHOUETTE.iter().map(|&xy| cv.at(xy)).collect();
-    let outline = smooth(&points, 10, true);
-    // Star-shaped, so a fan works.
-    let mut mesh = Mesh::default();
-    mesh.colored_vertex(cv.at((0.5, 0.35)), BODY);
-    for &pt in &outline {
-        mesh.colored_vertex(pt, BODY);
+fn body(p: &egui::Painter, cv: &Canvas, model: &Model) {
+    for piece in model.outlines {
+        let (outline, centre) = match piece {
+            Outline::Spline(points, centre) => {
+                let points: Vec<Pos2> = points.iter().map(|&xy| cv.at(xy)).collect();
+                (smooth(&points, 10, true), cv.at(*centre))
+            }
+            Outline::Rounded(at, half, radius) => {
+                let centre = cv.at(*at);
+                let shape = rounded(centre, cv.size(*half), cv.len(*radius), 0.0);
+                (shape, centre)
+            }
+        };
+        // Star-shaped, so a fan works.
+        let mut mesh = Mesh::default();
+        mesh.colored_vertex(centre, BODY);
+        for &pt in &outline {
+            mesh.colored_vertex(pt, BODY);
+        }
+        let n = outline.len() as u32;
+        for i in 0..n {
+            mesh.add_triangle(0, i + 1, (i + 1) % n + 1);
+        }
+        p.add(Paint::mesh(mesh));
+        p.add(PathShape::closed_line(
+            outline,
+            PathStroke::new(cv.line() * 1.3, LINE),
+        ));
     }
-    let n = outline.len() as u32;
-    for i in 0..n {
-        mesh.add_triangle(0, i + 1, (i + 1) % n + 1);
+    if !model.contour.is_empty() {
+        let contour: Vec<Pos2> = model.contour.iter().map(|&xy| cv.at(xy)).collect();
+        p.add(PathShape::line(
+            smooth(&contour, 10, false),
+            PathStroke::new(1.0, FAINT),
+        ));
     }
-    p.add(Paint::mesh(mesh));
-    p.add(PathShape::closed_line(
-        outline,
-        PathStroke::new(cv.line() * 1.3, LINE),
-    ));
-    let contour: Vec<Pos2> = CONTOUR.iter().map(|&xy| cv.at(xy)).collect();
-    p.add(PathShape::line(
-        smooth(&contour, 10, false),
-        PathStroke::new(1.0, FAINT),
-    ));
 }
 
 /// Plus-shaped outline of the D-pad.
-fn dpad_cross(p: &egui::Painter, cv: &Canvas, stroke: Stroke) {
-    let o = cv.at(DPAD);
-    let a = cv.len(ARM) / 2.0;
-    let b = cv.len(ARM) * 1.5;
+fn dpad_cross(p: &egui::Painter, cv: &Canvas, (at, arm): ((f32, f32), f32), stroke: Stroke) {
+    let o = cv.at(at);
+    let a = cv.len(arm) / 2.0;
+    let b = cv.len(arm) * 1.5;
     let pts = [
         (-a, -b),
         (a, -b),
@@ -474,8 +1012,8 @@ fn dpad_cross(p: &egui::Painter, cv: &Canvas, stroke: Stroke) {
 }
 
 /// 3D attitude view; click recentres.
-fn gyro_view(ui: &Ui, p: &egui::Painter, cv: &Canvas, live: &Live) {
-    let rect = Rect::from_center_size(cv.at((0.5, 0.345)), cv.size((0.12, 0.12)));
+fn gyro_view(ui: &Ui, p: &egui::Painter, cv: &Canvas, live: &Live, at: (f32, f32)) {
+    let rect = Rect::from_center_size(cv.at(at), cv.size((0.12, 0.12)));
     crate::gyro::draw(p, rect, &live.attitude, crate::gyro::logo_texture(ui.ctx()));
     let resp = ui.interact(rect, ui.scope_id().with("gyro"), Sense::click());
     if resp.clicked() {
@@ -489,11 +1027,15 @@ fn gyro_view(ui: &Ui, p: &egui::Painter, cv: &Canvas, live: &Live) {
 }
 
 /// Draw; returns the clicked control.
-pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>) -> Option<Control> {
+pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>, kind: PadKind) -> Option<Control> {
+    let model = model(kind);
     let width = ui.available_width().min(760.0);
-    let (frame, _) = ui.allocate_exact_size(vec2(width, width * ASPECT), Sense::hover());
+    let (frame, _) = ui.allocate_exact_size(vec2(width, width * model.aspect), Sense::hover());
     let p = ui.painter_at(frame.expand(4.0));
-    let cv = Canvas { frame };
+    let cv = Canvas {
+        frame,
+        top: model.top,
+    };
     let edge = Stroke::new(cv.line(), LINE);
 
     let mut clicked = None;
@@ -554,8 +1096,11 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>) -> Option<Control>
                 if held || resp.hovered() {
                     p.rect_filled(rect.shrink(1.5), 2.0, fill);
                 }
-                if chosen && ctl.input == Some("dpad_north") {
-                    dpad_cross(&p, &cv, stroke);
+                if chosen
+                    && ctl.input == Some("dpad_north")
+                    && let Some(cross) = model.cross
+                {
+                    dpad_cross(&p, &cv, cross, stroke);
                 }
             }
             Bumper => {
@@ -626,31 +1171,41 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>) -> Option<Control>
     };
 
     // Bumpers sit behind the body.
-    for (i, ctl) in CONTROLS.iter().enumerate() {
+    for (i, ctl) in model.controls.iter().enumerate() {
         if ctl.shape == Bumper {
             draw(ctl, i);
         }
     }
-    body(&p, &cv);
-    for (i, ctl) in CONTROLS.iter().enumerate() {
+    body(&p, &cv, model);
+    for (i, ctl) in model.controls.iter().enumerate() {
         if ctl.shape != Bumper {
             draw(ctl, i);
         }
     }
-    dpad_cross(
-        &p,
-        &cv,
-        if selected == Some("dpad") {
+    if let Some(cross) = model.cross {
+        let stroke = if selected == Some("dpad") {
             Stroke::new(cv.line() + 1.0, theme::ACCENT)
         } else {
             edge
-        },
-    );
-    let logo = crate::gyro::logo_texture(ui.ctx());
-    p.circle_stroke(cv.at(STEAM), cv.len(0.031), Stroke::new(cv.line(), LINE));
-    crate::gyro::steam_badge(&p, cv.at(STEAM), cv.len(0.025), logo, LINE);
-    // Sensor dot above Steam.
-    p.circle_filled(cv.at((0.5, 0.145)), 2.0, FAINT);
-    gyro_view(ui, &p, &cv, live);
+        };
+        dpad_cross(&p, &cv, cross, stroke);
+    }
+    match model.badge {
+        Badge::Steam(at) => {
+            let logo = crate::gyro::logo_texture(ui.ctx());
+            p.circle_stroke(cv.at(at), cv.len(0.031), Stroke::new(cv.line(), LINE));
+            crate::gyro::steam_badge(&p, cv.at(at), cv.len(0.025), logo, LINE);
+            // Sensor dot above Steam.
+            p.circle_filled(cv.at((0.5, 0.145)), 2.0, FAINT);
+        }
+        Badge::Xbox(at) => {
+            p.circle_stroke(cv.at(at), cv.len(0.036), Stroke::new(cv.line(), LINE));
+            p.text(cv.at(at), Align2::CENTER_CENTER, "X", cv.font(16.0), LINE);
+        }
+        Badge::None => {}
+    }
+    if let Some(at) = model.gyro {
+        gyro_view(ui, &p, &cv, live, at);
+    }
     clicked
 }

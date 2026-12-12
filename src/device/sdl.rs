@@ -15,6 +15,7 @@ use sdl3_sys::gamepad::{
     SDL_GetNumGamepadTouchpads, SDL_OpenGamepad, SDL_RumbleGamepad, SDL_SendGamepadEffect,
     SDL_SetGamepadEventsEnabled, SDL_SetGamepadSensorEnabled, SDL_UpdateGamepads,
 };
+use sdl3_sys::gamepad::{SDL_GamepadType, SDL_GetGamepadType};
 use sdl3_sys::hints::{
     SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES, SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,
     SDL_HINT_JOYSTICK_HIDAPI_STEAM, SDL_HINT_NO_SIGNAL_HANDLERS, SDL_SetHint,
@@ -29,6 +30,7 @@ use super::{
     pulse_report, sweep_report, tone_report, touch_from_sdl,
 };
 use crate::engine::{Haptic, PadSide};
+use crate::kind::PadKind;
 use crate::mode::Mode;
 use crate::pad::{Motion, PadState, Touch};
 
@@ -142,15 +144,18 @@ impl Controllers {
             }
             // SAFETY: handle is open.
             let info = unsafe {
+                let vendor = SDL_GetGamepadVendor(handle);
+                let product = SDL_GetGamepadProduct(handle);
                 ControllerInfo {
                     id,
                     name: text(SDL_GetGamepadName(handle)),
-                    vendor: SDL_GetGamepadVendor(handle),
-                    product: SDL_GetGamepadProduct(handle),
+                    vendor,
+                    product,
                     version: SDL_GetGamepadProductVersion(handle),
                     path: text(SDL_GetGamepadPath(handle)),
                     touchpads: SDL_GetNumGamepadTouchpads(handle),
                     motion: enable(handle, SDL_SENSOR_GYRO) & enable(handle, SDL_SENSOR_ACCEL),
+                    kind: kind_of(vendor, product, SDL_GetGamepadType(handle)),
                 }
             };
             changes.push(Change::Added(info.clone()));
@@ -267,6 +272,11 @@ impl Controllers {
         if !chime.enabled {
             return false;
         }
+        if !open.info.kind.takes_triton_reports() {
+            // Short rumble stands in.
+            // SAFETY: handle stays open here.
+            return unsafe { SDL_RumbleGamepad(open.handle, 0, 0x6000, 60) };
+        }
         let left = self.pulse(id, PadSide::Left, chime.click_micros, 0, 1);
         let right = self.pulse(id, PadSide::Right, chime.click_micros, 0, 1);
         let due = Instant::now() + Duration::from_millis(chime.gap_ms.into());
@@ -340,6 +350,10 @@ impl Controllers {
 impl Open {
     /// SDL first, then hid-steam.
     fn send_effect(&self, report: &[u8]) -> bool {
+        // Valve reports confuse other pads.
+        if !self.info.kind.takes_triton_reports() {
+            return false;
+        }
         if !self.no_pulse.get() {
             // SAFETY: handle open; buffer outlives call.
             let sent = unsafe {
@@ -356,6 +370,9 @@ impl Open {
 
     /// 64-byte feature report, SDL first.
     fn send_feature(&self, report: &[u8]) -> bool {
+        if !self.info.kind.takes_triton_reports() {
+            return false;
+        }
         // SAFETY: handle open; buffer outlives call.
         let sent = unsafe {
             SDL_SendGamepadEffect(self.handle, report.as_ptr().cast(), report.len() as i32)
@@ -394,6 +411,20 @@ impl Open {
         });
         file.as_ref()
             .is_some_and(|mut f| f.write_all(report).is_ok())
+    }
+}
+
+/// Family from ids and SDL type.
+fn kind_of(vendor: u16, product: u16, kind: SDL_GamepadType) -> PadKind {
+    if PadKind::is_triton(vendor, product) {
+        return PadKind::SteamController;
+    }
+    match kind {
+        SDL_GamepadType::XBOX360 => PadKind::Xbox360,
+        SDL_GamepadType::NINTENDO_SWITCH_JOYCON_LEFT => PadKind::JoyConLeft,
+        SDL_GamepadType::NINTENDO_SWITCH_JOYCON_RIGHT => PadKind::JoyConRight,
+        SDL_GamepadType::NINTENDO_SWITCH_JOYCON_PAIR => PadKind::JoyConPair,
+        _ => PadKind::Other,
     }
 }
 

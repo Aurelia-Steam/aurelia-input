@@ -14,6 +14,7 @@ pub mod daemon;
 pub mod device;
 pub mod engine;
 mod error;
+pub mod kind;
 pub mod kv;
 pub mod layout;
 pub mod manifest;

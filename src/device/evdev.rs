@@ -137,6 +137,7 @@ impl EvdevControllers {
                 path: path_text(&f.gamepad),
                 touchpads: 2,
                 motion: motion.is_some(),
+                kind: crate::kind::PadKind::SteamController,
             },
             parent: f.gamepad.parent.clone(),
             rumble: None,
