@@ -83,6 +83,8 @@ enum Shape {
     Trackpad(f32),
     Trigger,
     Grip,
+    /// Small square key.
+    Square,
 }
 
 /// One clickable control.
@@ -310,8 +312,6 @@ const TRITON_CONTROLS: &[Control] = &[
 enum Outline {
     /// Spline points and fan centre.
     Spline(&'static [(f32, f32)], (f32, f32)),
-    /// Centre, half size, corner radius.
-    Rounded((f32, f32), (f32, f32), f32),
 }
 
 /// Logo in the middle.
@@ -325,13 +325,16 @@ enum Badge {
 /// One controller drawing.
 struct Model {
     outlines: &'static [Outline],
-    contour: &'static [(f32, f32)],
+    /// Faint inner lines.
+    contours: &'static [&'static [(f32, f32)]],
     controls: &'static [Control],
     /// D-pad cross centre, arm length.
     cross: Option<((f32, f32), f32)>,
+    /// Ring around the D-pad.
+    ring: Option<((f32, f32), f32)>,
     badge: Badge,
-    /// Gyro view centre.
-    gyro: Option<(f32, f32)>,
+    /// Gyro view centre, size.
+    gyro: Option<((f32, f32), f32)>,
     /// Height per width, upward shift.
     aspect: f32,
     top: f32,
@@ -339,58 +342,157 @@ struct Model {
 
 const TRITON: Model = Model {
     outlines: &[Outline::Spline(SILHOUETTE, (0.5, 0.35))],
-    contour: CONTOUR,
+    contours: &[CONTOUR],
     controls: TRITON_CONTROLS,
     cross: Some((DPAD, ARM)),
+    ring: None,
     badge: Badge::Steam(STEAM),
-    gyro: Some((0.5, 0.345)),
+    gyro: Some(((0.5, 0.345), 0.12)),
     aspect: ASPECT,
     top: TOP,
 };
 
-/// Xbox 360 front outline.
-const X360_BODY: &[(f32, f32)] = &[
-    (0.5, 0.115),
-    (0.66, 0.11),
-    (0.78, 0.125),
-    (0.86, 0.165),
-    (0.91, 0.24),
-    (0.94, 0.35),
-    (0.96, 0.48),
-    (0.95, 0.59),
-    (0.91, 0.66),
-    (0.85, 0.68),
-    (0.79, 0.64),
-    (0.73, 0.55),
-    (0.66, 0.49),
-    (0.5, 0.48),
-    (0.34, 0.49),
-    (0.27, 0.55),
-    (0.21, 0.64),
-    (0.15, 0.68),
-    (0.09, 0.66),
-    (0.05, 0.59),
-    (0.04, 0.48),
-    (0.06, 0.35),
-    (0.09, 0.24),
-    (0.14, 0.165),
-    (0.22, 0.125),
-    (0.34, 0.11),
+// Traced from Steam's controller art.
+const XBOX_BODY: &[(f32, f32)] = &[
+    (0.500, 0.100),
+    (0.652, 0.105),
+    (0.748, 0.121),
+    (0.804, 0.161),
+    (0.844, 0.249),
+    (0.884, 0.377),
+    (0.916, 0.505),
+    (0.924, 0.601),
+    (0.900, 0.673),
+    (0.844, 0.697),
+    (0.780, 0.673),
+    (0.724, 0.609),
+    (0.660, 0.537),
+    (0.588, 0.513),
+    (0.500, 0.510),
+    (0.412, 0.513),
+    (0.340, 0.537),
+    (0.276, 0.609),
+    (0.220, 0.673),
+    (0.156, 0.697),
+    (0.100, 0.673),
+    (0.076, 0.601),
+    (0.084, 0.505),
+    (0.116, 0.377),
+    (0.156, 0.249),
+    (0.196, 0.161),
+    (0.252, 0.121),
+    (0.348, 0.105),
 ];
+const XBOX_BAND: &[(f32, f32)] = &[
+    (0.207, 0.166),
+    (0.348, 0.151),
+    (0.500, 0.148),
+    (0.652, 0.151),
+    (0.793, 0.166),
+];
+const JOYCON_L: &[(f32, f32)] = &[
+    (0.405, 0.103),
+    (0.325, 0.107),
+    (0.257, 0.123),
+    (0.219, 0.154),
+    (0.206, 0.201),
+    (0.203, 0.363),
+    (0.203, 0.552),
+    (0.214, 0.606),
+    (0.243, 0.644),
+    (0.297, 0.666),
+    (0.392, 0.668),
+    (0.449, 0.663),
+    (0.461, 0.640),
+    (0.461, 0.539),
+    (0.461, 0.431),
+    (0.461, 0.323),
+    (0.461, 0.215),
+    (0.461, 0.134),
+    (0.449, 0.111),
+];
+const JOYCON_R: &[(f32, f32)] = &[
+    (0.595, 0.103),
+    (0.675, 0.107),
+    (0.743, 0.123),
+    (0.781, 0.154),
+    (0.794, 0.201),
+    (0.797, 0.363),
+    (0.797, 0.552),
+    (0.786, 0.606),
+    (0.756, 0.644),
+    (0.703, 0.666),
+    (0.608, 0.668),
+    (0.551, 0.663),
+    (0.539, 0.640),
+    (0.539, 0.539),
+    (0.539, 0.431),
+    (0.539, 0.323),
+    (0.539, 0.215),
+    (0.539, 0.134),
+    (0.551, 0.111),
+];
+const RAIL_L: &[(f32, f32)] = &[(0.388, 0.107), (0.388, 0.384), (0.388, 0.663)];
+const RAIL_R: &[(f32, f32)] = &[(0.612, 0.107), (0.612, 0.384), (0.612, 0.663)];
+const SIDE_L: &[(f32, f32)] = &[
+    (0.175, 0.275),
+    (0.179, 0.369),
+    (0.198, 0.446),
+    (0.234, 0.490),
+    (0.288, 0.505),
+    (0.474, 0.508),
+    (0.692, 0.508),
+    (0.754, 0.496),
+    (0.797, 0.462),
+    (0.822, 0.400),
+    (0.825, 0.291),
+    (0.819, 0.226),
+    (0.793, 0.212),
+    (0.676, 0.212),
+    (0.552, 0.212),
+    (0.428, 0.212),
+    (0.304, 0.212),
+    (0.210, 0.212),
+    (0.184, 0.226),
+];
+const SIDE_R: &[(f32, f32)] = &[
+    (0.825, 0.275),
+    (0.821, 0.369),
+    (0.802, 0.446),
+    (0.766, 0.490),
+    (0.712, 0.505),
+    (0.526, 0.508),
+    (0.308, 0.508),
+    (0.246, 0.496),
+    (0.203, 0.462),
+    (0.178, 0.400),
+    (0.175, 0.291),
+    (0.181, 0.226),
+    (0.207, 0.212),
+    (0.324, 0.212),
+    (0.448, 0.212),
+    (0.572, 0.212),
+    (0.696, 0.212),
+    (0.790, 0.212),
+    (0.816, 0.226),
+];
+const SIDE_RAIL_L: &[(f32, f32)] = &[(0.179, 0.296), (0.498, 0.296), (0.819, 0.296)];
+const SIDE_RAIL_R: &[(f32, f32)] = &[(0.821, 0.296), (0.502, 0.296), (0.181, 0.296)];
 
-const X360_DPAD: (f32, f32) = (0.36, 0.39);
-const X360_FACE: (f32, f32) = (0.75, 0.25);
-const X360_GAP: f32 = 0.05;
-const X360_ARM: f32 = 0.04;
-const X360_BUTTON: (f32, f32) = (0.055, 0.055);
+const XBOX_DPAD: (f32, f32) = (0.385, 0.401);
+const XBOX_FACE: (f32, f32) = (0.722, 0.262);
+const XBOX_GAP: f32 = 0.059;
+const XBOX_ARM: f32 = 0.034;
+const XBOX_BUTTON: (f32, f32) = (0.058, 0.058);
+const XBOX_STICK: (f32, f32) = (0.122, 0.122);
 
-const X360_CONTROLS: &[Control] = &[
+const XBOX_CONTROLS: &[Control] = &[
     c(
         "left_trigger",
         Some("click"),
         "LT",
         Trigger,
-        (0.14, 0.06),
+        (0.2, 0.06),
         (0.075, 0.04),
     ),
     c(
@@ -398,7 +500,7 @@ const X360_CONTROLS: &[Control] = &[
         Some("click"),
         "RT",
         Trigger,
-        (0.86, 0.06),
+        (0.8, 0.06),
         (0.075, 0.04),
     ),
     c(
@@ -406,7 +508,7 @@ const X360_CONTROLS: &[Control] = &[
         Some("left_bumper"),
         "LB",
         Bumper,
-        (0.25, 0.115),
+        (0.27, 0.125),
         (0.17, 0.064),
     ),
     c(
@@ -414,180 +516,171 @@ const X360_CONTROLS: &[Control] = &[
         Some("right_bumper"),
         "RB",
         Bumper,
-        (0.75, 0.115),
+        (0.73, 0.125),
         (0.17, 0.064),
     ),
-    c("joystick", None, "", Stick, (0.25, 0.25), (0.11, 0.11)),
+    c("joystick", None, "", Stick, (0.281, 0.262), XBOX_STICK),
     c(
         "right_joystick",
         None,
         "",
         Stick,
-        (0.63, 0.39),
-        (0.11, 0.11),
+        (0.612, 0.401),
+        XBOX_STICK,
     ),
     c(
         "dpad",
         Some("dpad_north"),
         "",
         Arm,
-        (X360_DPAD.0, X360_DPAD.1 - X360_ARM),
-        (X360_ARM, X360_ARM),
+        (XBOX_DPAD.0, XBOX_DPAD.1 - XBOX_ARM),
+        (XBOX_ARM, XBOX_ARM),
     ),
     c(
         "dpad",
         Some("dpad_south"),
         "",
         Arm,
-        (X360_DPAD.0, X360_DPAD.1 + X360_ARM),
-        (X360_ARM, X360_ARM),
+        (XBOX_DPAD.0, XBOX_DPAD.1 + XBOX_ARM),
+        (XBOX_ARM, XBOX_ARM),
     ),
     c(
         "dpad",
         Some("dpad_west"),
         "",
         Arm,
-        (X360_DPAD.0 - X360_ARM, X360_DPAD.1),
-        (X360_ARM, X360_ARM),
+        (XBOX_DPAD.0 - XBOX_ARM, XBOX_DPAD.1),
+        (XBOX_ARM, XBOX_ARM),
     ),
     c(
         "dpad",
         Some("dpad_east"),
         "",
         Arm,
-        (X360_DPAD.0 + X360_ARM, X360_DPAD.1),
-        (X360_ARM, X360_ARM),
+        (XBOX_DPAD.0 + XBOX_ARM, XBOX_DPAD.1),
+        (XBOX_ARM, XBOX_ARM),
     ),
     c(
         "button_diamond",
         Some("button_y"),
         "Y",
         Round,
-        (X360_FACE.0, X360_FACE.1 - X360_GAP),
-        X360_BUTTON,
+        (XBOX_FACE.0, XBOX_FACE.1 - XBOX_GAP),
+        XBOX_BUTTON,
     ),
     c(
         "button_diamond",
         Some("button_a"),
         "A",
         Round,
-        (X360_FACE.0, X360_FACE.1 + X360_GAP),
-        X360_BUTTON,
+        (XBOX_FACE.0, XBOX_FACE.1 + XBOX_GAP),
+        XBOX_BUTTON,
     ),
     c(
         "button_diamond",
         Some("button_x"),
         "X",
         Round,
-        (X360_FACE.0 - X360_GAP, X360_FACE.1),
-        X360_BUTTON,
+        (XBOX_FACE.0 - XBOX_GAP, XBOX_FACE.1),
+        XBOX_BUTTON,
     ),
     c(
         "button_diamond",
         Some("button_b"),
         "B",
         Round,
-        (X360_FACE.0 + X360_GAP, X360_FACE.1),
-        X360_BUTTON,
+        (XBOX_FACE.0 + XBOX_GAP, XBOX_FACE.1),
+        XBOX_BUTTON,
     ),
     c(
         "switch",
         Some("button_menu"),
-        "◀",
-        Pill,
-        (0.41, 0.25),
-        (0.05, 0.026),
+        "⧉",
+        Round,
+        (0.438, 0.26),
+        (0.036, 0.036),
     ),
     c(
         "switch",
         Some("button_escape"),
-        "▶",
-        Pill,
-        (0.59, 0.25),
-        (0.05, 0.026),
+        "≡",
+        Round,
+        (0.562, 0.26),
+        (0.036, 0.036),
     ),
 ];
 
 const X360: Model = Model {
-    outlines: &[Outline::Spline(X360_BODY, (0.5, 0.33))],
-    contour: &[],
-    controls: X360_CONTROLS,
-    cross: Some((X360_DPAD, X360_ARM)),
-    badge: Badge::Xbox((0.5, 0.24)),
+    outlines: &[Outline::Spline(XBOX_BODY, (0.5, 0.33))],
+    contours: &[XBOX_BAND],
+    controls: XBOX_CONTROLS,
+    cross: Some((XBOX_DPAD, XBOX_ARM)),
+    ring: Some((XBOX_DPAD, 0.072)),
+    badge: Badge::Xbox((0.5, 0.185)),
     gyro: None,
     aspect: ASPECT,
     top: TOP,
 };
 
-/// Sideways Joy-Con body.
-const JOYCON_BODY: Outline = Outline::Rounded((0.5, 0.36), (0.33, 0.17), 0.15);
-const JOYCON_FACE: (f32, f32) = (0.66, 0.36);
-const JOYCON_GAP: f32 = 0.058;
+const SIDE_GAP: f32 = 0.05;
+const SIDE_BUTTON: (f32, f32) = (0.048, 0.048);
 
 /// Sideways face buttons, Xbox positions.
-const fn joycon_face() -> [Control; 4] {
-    let size = (0.056, 0.056);
-    let (x, y) = JOYCON_FACE;
+const fn side_face((x, y): (f32, f32)) -> [Control; 4] {
+    let g = SIDE_GAP;
     [
         c(
             "button_diamond",
             Some("button_y"),
             "Y",
             Round,
-            (x, y - JOYCON_GAP),
-            size,
+            (x, y - g),
+            SIDE_BUTTON,
         ),
         c(
             "button_diamond",
             Some("button_a"),
             "A",
             Round,
-            (x, y + JOYCON_GAP),
-            size,
+            (x, y + g),
+            SIDE_BUTTON,
         ),
         c(
             "button_diamond",
             Some("button_x"),
             "X",
             Round,
-            (x - JOYCON_GAP, y),
-            size,
+            (x - g, y),
+            SIDE_BUTTON,
         ),
         c(
             "button_diamond",
             Some("button_b"),
             "B",
             Round,
-            (x + JOYCON_GAP, y),
-            size,
+            (x + g, y),
+            SIDE_BUTTON,
         ),
     ]
 }
 
-const JOYCON_STICK: Control = c("joystick", None, "", Stick, (0.33, 0.36), (0.12, 0.12));
-const JOYCON_SL: Control = c(
-    "switch",
-    Some("left_bumper"),
-    "SL",
-    Bumper,
-    (0.37, 0.185),
-    (0.13, 0.06),
-);
-const JOYCON_SR: Control = c(
-    "switch",
-    Some("right_bumper"),
-    "SR",
-    Bumper,
-    (0.63, 0.185),
-    (0.13, 0.06),
-);
+const fn rail_button(input: &'static str, label: &'static str, x: f32) -> Control {
+    c(
+        "switch",
+        Some(input),
+        label,
+        Bumper,
+        (x, 0.19),
+        (0.12, 0.06),
+    )
+}
 
 const JOYCON_LEFT_CONTROLS: &[Control] = &{
-    let f = joycon_face();
+    let f = side_face((0.526, 0.395));
     [
-        JOYCON_SL,
-        JOYCON_SR,
-        JOYCON_STICK,
+        rail_button("left_bumper", "SL", 0.35),
+        rail_button("right_bumper", "SR", 0.614),
+        c("joystick", None, "", Stick, (0.342, 0.395), (0.105, 0.105)),
         f[0],
         f[1],
         f[2],
@@ -597,15 +690,15 @@ const JOYCON_LEFT_CONTROLS: &[Control] = &{
             Some("button_escape"),
             "−",
             Pill,
-            (0.24, 0.255),
-            (0.045, 0.024),
+            (0.246, 0.33),
+            (0.022, 0.044),
         ),
         c(
             "switch",
             Some("button_back_left_upper"),
             "L",
             Grip,
-            (0.13, 0.3),
+            (0.12, 0.3),
             (0.06, 0.034),
         ),
         c(
@@ -613,18 +706,18 @@ const JOYCON_LEFT_CONTROLS: &[Control] = &{
             Some("button_back_left"),
             "ZL",
             Grip,
-            (0.13, 0.42),
+            (0.12, 0.42),
             (0.06, 0.034),
         ),
     ]
 };
 
 const JOYCON_RIGHT_CONTROLS: &[Control] = &{
-    let f = joycon_face();
+    let f = side_face((0.658, 0.395));
     [
-        JOYCON_SL,
-        JOYCON_SR,
-        JOYCON_STICK,
+        rail_button("left_bumper", "SL", 0.386),
+        rail_button("right_bumper", "SR", 0.65),
+        c("joystick", None, "", Stick, (0.474, 0.395), (0.105, 0.105)),
         f[0],
         f[1],
         f[2],
@@ -634,15 +727,15 @@ const JOYCON_RIGHT_CONTROLS: &[Control] = &{
             Some("button_escape"),
             "+",
             Pill,
-            (0.76, 0.255),
-            (0.045, 0.024),
+            (0.754, 0.33),
+            (0.044, 0.044),
         ),
         c(
             "switch",
             Some("button_back_right_upper"),
             "R",
             Grip,
-            (0.87, 0.3),
+            (0.88, 0.3),
             (0.06, 0.034),
         ),
         c(
@@ -650,32 +743,36 @@ const JOYCON_RIGHT_CONTROLS: &[Control] = &{
             Some("button_back_right"),
             "ZR",
             Grip,
-            (0.87, 0.42),
+            (0.88, 0.42),
             (0.06, 0.034),
         ),
     ]
 };
 
 const JOYCON_LEFT: Model = Model {
-    outlines: &[JOYCON_BODY],
-    contour: &[],
+    outlines: &[Outline::Spline(SIDE_L, (0.5, 0.36))],
+    contours: &[SIDE_RAIL_L],
     controls: JOYCON_LEFT_CONTROLS,
     cross: None,
+    ring: None,
     badge: Badge::None,
-    gyro: Some((0.5, 0.62)),
-    aspect: 0.54,
-    top: -0.15,
+    gyro: Some(((0.5, 0.6), 0.1)),
+    aspect: 0.52,
+    top: -0.13,
 };
 
 const JOYCON_RIGHT: Model = Model {
+    outlines: &[Outline::Spline(SIDE_R, (0.5, 0.36))],
+    contours: &[SIDE_RAIL_R],
     controls: JOYCON_RIGHT_CONTROLS,
     ..JOYCON_LEFT
 };
 
-const PAIR_LEFT: (f32, f32) = (0.39, 0.37);
-const PAIR_RIGHT: (f32, f32) = (0.61, 0.37);
-const PAIR_GAP: f32 = 0.046;
-const PAIR_BUTTON: (f32, f32) = (0.046, 0.046);
+const PAIR_GAP: f32 = 0.043;
+const PAIR_BUTTON: (f32, f32) = (0.042, 0.042);
+const PAIR_ARROWS: (f32, f32) = (0.302, 0.408);
+const PAIR_FACE: (f32, f32) = (0.698, 0.249);
+const PAIR_STICK: (f32, f32) = (0.092, 0.092);
 
 /// Joy-Cons side by side.
 const PAIR_CONTROLS: &[Control] = &[
@@ -684,7 +781,7 @@ const PAIR_CONTROLS: &[Control] = &[
         Some("click"),
         "ZL",
         Trigger,
-        (0.3, 0.06),
+        (0.25, 0.045),
         (0.075, 0.04),
     ),
     c(
@@ -692,7 +789,7 @@ const PAIR_CONTROLS: &[Control] = &[
         Some("click"),
         "ZR",
         Trigger,
-        (0.7, 0.06),
+        (0.75, 0.045),
         (0.075, 0.04),
     ),
     c(
@@ -700,25 +797,32 @@ const PAIR_CONTROLS: &[Control] = &[
         Some("left_bumper"),
         "L",
         Bumper,
-        (0.39, 0.125),
-        (0.15, 0.06),
+        (0.33, 0.1),
+        (0.17, 0.05),
     ),
     c(
         "switch",
         Some("right_bumper"),
         "R",
         Bumper,
-        (0.61, 0.125),
-        (0.15, 0.06),
+        (0.67, 0.1),
+        (0.17, 0.05),
     ),
-    c("joystick", None, "", Stick, (0.39, 0.23), (0.1, 0.1)),
-    c("right_joystick", None, "", Stick, (0.61, 0.43), (0.1, 0.1)),
+    c("joystick", None, "", Stick, (0.302, 0.249), PAIR_STICK),
+    c(
+        "right_joystick",
+        None,
+        "",
+        Stick,
+        (0.698, 0.408),
+        PAIR_STICK,
+    ),
     c(
         "dpad",
         Some("dpad_north"),
         "▲",
         Round,
-        (PAIR_LEFT.0, 0.43 - PAIR_GAP),
+        (PAIR_ARROWS.0, PAIR_ARROWS.1 - PAIR_GAP),
         PAIR_BUTTON,
     ),
     c(
@@ -726,7 +830,7 @@ const PAIR_CONTROLS: &[Control] = &[
         Some("dpad_south"),
         "▼",
         Round,
-        (PAIR_LEFT.0, 0.43 + PAIR_GAP),
+        (PAIR_ARROWS.0, PAIR_ARROWS.1 + PAIR_GAP),
         PAIR_BUTTON,
     ),
     c(
@@ -734,7 +838,7 @@ const PAIR_CONTROLS: &[Control] = &[
         Some("dpad_west"),
         "◀",
         Round,
-        (PAIR_LEFT.0 - PAIR_GAP, 0.43),
+        (PAIR_ARROWS.0 - PAIR_GAP, PAIR_ARROWS.1),
         PAIR_BUTTON,
     ),
     c(
@@ -742,7 +846,7 @@ const PAIR_CONTROLS: &[Control] = &[
         Some("dpad_east"),
         "▶",
         Round,
-        (PAIR_LEFT.0 + PAIR_GAP, 0.43),
+        (PAIR_ARROWS.0 + PAIR_GAP, PAIR_ARROWS.1),
         PAIR_BUTTON,
     ),
     // Nintendo letters, SDL positions.
@@ -751,7 +855,7 @@ const PAIR_CONTROLS: &[Control] = &[
         Some("button_y"),
         "X",
         Round,
-        (PAIR_RIGHT.0, 0.23 - PAIR_GAP),
+        (PAIR_FACE.0, PAIR_FACE.1 - PAIR_GAP),
         PAIR_BUTTON,
     ),
     c(
@@ -759,7 +863,7 @@ const PAIR_CONTROLS: &[Control] = &[
         Some("button_a"),
         "B",
         Round,
-        (PAIR_RIGHT.0, 0.23 + PAIR_GAP),
+        (PAIR_FACE.0, PAIR_FACE.1 + PAIR_GAP),
         PAIR_BUTTON,
     ),
     c(
@@ -767,7 +871,7 @@ const PAIR_CONTROLS: &[Control] = &[
         Some("button_x"),
         "Y",
         Round,
-        (PAIR_RIGHT.0 - PAIR_GAP, 0.23),
+        (PAIR_FACE.0 - PAIR_GAP, PAIR_FACE.1),
         PAIR_BUTTON,
     ),
     c(
@@ -775,7 +879,7 @@ const PAIR_CONTROLS: &[Control] = &[
         Some("button_b"),
         "A",
         Round,
-        (PAIR_RIGHT.0 + PAIR_GAP, 0.23),
+        (PAIR_FACE.0 + PAIR_GAP, PAIR_FACE.1),
         PAIR_BUTTON,
     ),
     c(
@@ -783,38 +887,39 @@ const PAIR_CONTROLS: &[Control] = &[
         Some("button_menu"),
         "−",
         Pill,
-        (0.45, 0.17),
-        (0.04, 0.022),
+        (0.358, 0.165),
+        (0.042, 0.02),
     ),
     c(
         "switch",
         Some("button_escape"),
         "+",
         Pill,
-        (0.55, 0.17),
-        (0.04, 0.022),
+        (0.642, 0.165),
+        (0.042, 0.042),
     ),
     c(
         "switch",
         Some("button_capture"),
-        "◻",
-        Pill,
-        (0.42, 0.55),
-        (0.04, 0.03),
+        "",
+        Square,
+        (0.331, 0.512),
+        (0.032, 0.032),
     ),
 ];
 
 const PAIR: Model = Model {
     outlines: &[
-        Outline::Rounded(PAIR_LEFT, (0.1, 0.25), 0.07),
-        Outline::Rounded(PAIR_RIGHT, (0.1, 0.25), 0.07),
+        Outline::Spline(JOYCON_L, (0.33, 0.39)),
+        Outline::Spline(JOYCON_R, (0.67, 0.39)),
     ],
-    contour: &[],
+    contours: &[RAIL_L, RAIL_R],
     controls: PAIR_CONTROLS,
     cross: None,
+    ring: None,
     badge: Badge::None,
-    gyro: Some((0.5, 0.67)),
-    aspect: 0.71,
+    gyro: Some(((0.5, 0.6), 0.075)),
+    aspect: ASPECT,
     top: TOP,
 };
 
@@ -957,11 +1062,6 @@ fn body(p: &egui::Painter, cv: &Canvas, model: &Model) {
                 let points: Vec<Pos2> = points.iter().map(|&xy| cv.at(xy)).collect();
                 (smooth(&points, 10, true), cv.at(*centre))
             }
-            Outline::Rounded(at, half, radius) => {
-                let centre = cv.at(*at);
-                let shape = rounded(centre, cv.size(*half), cv.len(*radius), 0.0);
-                (shape, centre)
-            }
         };
         // Star-shaped, so a fan works.
         let mut mesh = Mesh::default();
@@ -979,8 +1079,8 @@ fn body(p: &egui::Painter, cv: &Canvas, model: &Model) {
             PathStroke::new(cv.line() * 1.3, LINE),
         ));
     }
-    if !model.contour.is_empty() {
-        let contour: Vec<Pos2> = model.contour.iter().map(|&xy| cv.at(xy)).collect();
+    for line in model.contours {
+        let contour: Vec<Pos2> = line.iter().map(|&xy| cv.at(xy)).collect();
         p.add(PathShape::line(
             smooth(&contour, 10, false),
             PathStroke::new(1.0, FAINT),
@@ -1012,8 +1112,8 @@ fn dpad_cross(p: &egui::Painter, cv: &Canvas, (at, arm): ((f32, f32), f32), stro
 }
 
 /// 3D attitude view; click recentres.
-fn gyro_view(ui: &Ui, p: &egui::Painter, cv: &Canvas, live: &Live, at: (f32, f32)) {
-    let rect = Rect::from_center_size(cv.at(at), cv.size((0.12, 0.12)));
+fn gyro_view(ui: &Ui, p: &egui::Painter, cv: &Canvas, live: &Live, (at, size): ((f32, f32), f32)) {
+    let rect = Rect::from_center_size(cv.at(at), cv.size((size, size)));
     crate::gyro::draw(p, rect, &live.attitude, crate::gyro::logo_texture(ui.ctx()));
     let resp = ui.interact(rect, ui.scope_id().with("gyro"), Sense::click());
     if resp.clicked() {
@@ -1068,6 +1168,10 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>, kind: PadKind) -> 
         match ctl.shape {
             Round => {
                 p.circle(centre, rect.width() / 2.0, fill, stroke);
+            }
+            Square => {
+                p.rect(rect, 3.0, fill, stroke, StrokeKind::Middle);
+                p.circle_stroke(centre, rect.width() * 0.3, Stroke::new(1.0, LINE));
             }
             Pill => {
                 p.rect(
@@ -1182,6 +1286,9 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>, kind: PadKind) -> 
             draw(ctl, i);
         }
     }
+    if let Some((at, radius)) = model.ring {
+        p.circle_stroke(cv.at(at), cv.len(radius), Stroke::new(cv.line(), LINE));
+    }
     if let Some(cross) = model.cross {
         let stroke = if selected == Some("dpad") {
             Stroke::new(cv.line() + 1.0, theme::ACCENT)
@@ -1199,13 +1306,13 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>, kind: PadKind) -> 
             p.circle_filled(cv.at((0.5, 0.145)), 2.0, FAINT);
         }
         Badge::Xbox(at) => {
-            p.circle_stroke(cv.at(at), cv.len(0.036), Stroke::new(cv.line(), LINE));
-            p.text(cv.at(at), Align2::CENTER_CENTER, "X", cv.font(16.0), LINE);
+            p.circle_stroke(cv.at(at), cv.len(0.027), Stroke::new(cv.line(), LINE));
+            p.text(cv.at(at), Align2::CENTER_CENTER, "X", cv.font(13.0), LINE);
         }
         Badge::None => {}
     }
-    if let Some(at) = model.gyro {
-        gyro_view(ui, &p, &cv, live, at);
+    if let Some(gyro) = model.gyro {
+        gyro_view(ui, &p, &cv, live, gyro);
     }
     clicked
 }
