@@ -475,8 +475,8 @@ fn dpad_cross(p: &egui::Painter, cv: &Canvas, stroke: Stroke) {
 
 /// 3D attitude view; click recentres.
 fn gyro_view(ui: &Ui, p: &egui::Painter, cv: &Canvas, live: &Live) {
-    let rect = Rect::from_center_size(cv.at((0.5, 0.345)), cv.size((0.15, 0.15)));
-    crate::gyro::draw(p, rect, &live.attitude);
+    let rect = Rect::from_center_size(cv.at((0.5, 0.345)), cv.size((0.12, 0.12)));
+    crate::gyro::draw(p, rect, &live.attitude, crate::gyro::logo_texture(ui.ctx()));
     let resp = ui.interact(rect, ui.scope_id().with("gyro"), Sense::click());
     if resp.clicked() {
         live.attitude.recenter();
@@ -646,7 +646,9 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>) -> Option<Control>
             edge
         },
     );
-    crate::gyro::steam_badge(&p, cv.at(STEAM), cv.len(0.031), BODY, LINE, cv.line());
+    let logo = crate::gyro::logo_texture(ui.ctx());
+    p.circle_stroke(cv.at(STEAM), cv.len(0.031), Stroke::new(cv.line(), LINE));
+    crate::gyro::steam_badge(&p, cv.at(STEAM), cv.len(0.025), logo, LINE);
     // Sensor dot above Steam.
     p.circle_filled(cv.at((0.5, 0.145)), 2.0, FAINT);
     gyro_view(ui, &p, &cv, live);
