@@ -10,7 +10,7 @@ pub const PAD_PIXELS: f32 = 400.0;
 /// Stick mouse speed, pixels per second.
 pub const STICK_PIXELS_PER_SECOND: f32 = 1200.0;
 /// Stick mouse ignores this deflection.
-pub const STICK_MOUSE_DEADZONE: f32 = 0.03;
+pub const STICK_MOUSE_DEADZONE: f32 = 0.10;
 /// Scrollwheel rotation per step, radians.
 pub const SCROLL_STEP: f32 = std::f32::consts::PI / 12.0;
 /// Ignore angle near pad centre.
