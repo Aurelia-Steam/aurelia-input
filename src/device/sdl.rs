@@ -23,7 +23,7 @@ use sdl3_sys::sensor::{SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO, SDL_SensorType};
 use sdl3_sys::stdinc::SDL_free;
 
 use super::{SDL_BUTTON_COUNT, pad_from_raw, pulse_micros, pulse_report, touch_from_sdl};
-use crate::engine::Haptic;
+use crate::engine::{Haptic, PadSide};
 use crate::pad::{Motion, PadState, Touch};
 
 /// One connected controller.
@@ -183,14 +183,16 @@ impl Controllers {
 
     /// Trackpad haptic tick, Steam intensity.
     pub fn haptic(&self, id: u32, haptic: Haptic) -> bool {
+        let on = pulse_micros(haptic.intensity);
+        on != 0 && self.pulse(id, haptic.side, on, 0, 1)
+    }
+
+    /// Raw trackpad pulse, microseconds.
+    pub fn pulse(&self, id: u32, side: PadSide, on_us: u16, off_us: u16, repeat: u16) -> bool {
         let Some(open) = self.open.iter().find(|o| o.info.id == id) else {
             return false;
         };
-        let on = pulse_micros(haptic.intensity);
-        if on == 0 {
-            return false;
-        }
-        let report = pulse_report(haptic.side, on, 0, 1);
+        let report = pulse_report(side, on_us, off_us, repeat);
         if !open.no_pulse.get() {
             // SAFETY: handle open; buffer outlives call.
             let sent = unsafe {

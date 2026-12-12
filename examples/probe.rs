@@ -1,7 +1,7 @@
 //! Print controller input, optionally mapped.
 //!
 //! Usage: probe [flags] [config.vdf [set]]
-//! Flags: --motion --virtual --pulse-test
+//! Flags: --motion --virtual --pulse-test --pulse-scan
 
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,7 @@ fn main() {
     let show_motion = args.iter().any(|a| a == "--motion");
     let want_virtual = args.iter().any(|a| a == "--virtual");
     let pulse_test = args.iter().any(|a| a == "--pulse-test");
+    let pulse_scan = args.iter().any(|a| a == "--pulse-scan");
     args.retain(|a| !a.starts_with("--"));
     let mut devices = want_virtual.then(open_virtual).flatten();
     let mut mapped = args.first().map(|path| {
@@ -55,6 +56,9 @@ fn main() {
                     pads.rumble(c.id, 0.5, 0.5, 200);
                     if pulse_test {
                         run_pulse_test(&pads, c.id);
+                    }
+                    if pulse_scan {
+                        run_pulse_scan(&pads, c.id);
                     }
                 }
                 Change::Removed(id) => println!("- id {id}"),
@@ -177,6 +181,17 @@ fn run_pulse_test(pads: &Controllers, id: u32) {
             println!("   SDL: {}", aurelia_input::device::sdl_error());
         }
         std::thread::sleep(Duration::from_millis(700));
+    }
+}
+
+/// Rising pulse lengths, right pad.
+fn run_pulse_scan(pads: &Controllers, id: u32) {
+    std::thread::sleep(Duration::from_millis(1500));
+    let lengths = [700u16, 2100, 4000, 8000, 16000, 32000, 65535];
+    for (n, &on) in lengths.iter().enumerate() {
+        let ok = pads.pulse(id, PadSide::Right, on, 0, 1);
+        println!("   scan {}/{}: {on} us sent={ok}", n + 1, lengths.len());
+        std::thread::sleep(Duration::from_millis(2000));
     }
 }
 
