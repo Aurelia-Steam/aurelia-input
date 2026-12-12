@@ -8,8 +8,8 @@ use egui::{Color32, Painter, Pos2, Rect, Stroke, TextureId, pos2, vec2};
 use serde_json::Value;
 
 /// Aurelia logo golds, light to dark.
-pub const GOLD: Color32 = Color32::from_rgb(176, 142, 78);
-pub const GOLD_DARK: Color32 = Color32::from_rgb(112, 92, 56);
+pub const GOLD: Color32 = Color32::from_rgb(203, 154, 52);
+pub const GOLD_DARK: Color32 = Color32::from_rgb(131, 98, 31);
 
 /// Accel trust per update.
 const BLEND: f32 = 0.15;

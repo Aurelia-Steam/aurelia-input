@@ -19,14 +19,14 @@ const ASPECT: f32 = 0.684;
 /// Shift up; trigger tags touch top.
 const TOP: f32 = -0.036;
 
-// Muted Aurelia golds, low contrast.
+// Aurelia gold lines, soft background.
 const BODY: Color32 = Color32::from_rgb(33, 31, 28);
-const LINE: Color32 = Color32::from_rgb(150, 122, 70);
-const FAINT: Color32 = Color32::from_rgb(70, 62, 48);
+const LINE: Color32 = Color32::from_rgb(203, 154, 52);
+const FAINT: Color32 = Color32::from_rgb(110, 82, 28);
 const KEY: Color32 = Color32::from_rgb(38, 35, 30);
 const KEY_HOVER: Color32 = Color32::from_rgb(60, 53, 40);
 /// Selected outline, labels.
-const PICKED: Color32 = Color32::from_rgb(214, 178, 110);
+const PICKED: Color32 = Color32::from_rgb(255, 226, 150);
 const TEXT: Color32 = Color32::from_rgb(196, 184, 160);
 
 /// Front outline, clockwise, width units.
