@@ -546,7 +546,7 @@ fn pad_card(ui: &mut Ui, name: &str, on: &mut bool, raw: bool) {
     }
 }
 
-/// Card for a grip LRA; true to test.
+/// Grip LRA card; true tests it.
 fn grip_card(ui: &mut Ui, name: &str, role: &str) -> bool {
     let mut test = false;
     egui::Frame::group(ui.style()).show(ui, |ui| {
