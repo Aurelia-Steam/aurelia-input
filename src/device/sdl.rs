@@ -263,6 +263,21 @@ impl Controllers {
         left || right
     }
 
+    /// Raw report, optional click first.
+    pub fn play_after_click(&self, id: u32, click_micros: u16, gap_ms: u16, report: &[u8]) -> bool {
+        let Some(open) = self.open.iter().find(|o| o.info.id == id) else {
+            return false;
+        };
+        if click_micros == 0 {
+            return open.send_effect(report);
+        }
+        self.pulse(id, PadSide::Left, click_micros, 0, 1);
+        self.pulse(id, PadSide::Right, click_micros, 0, 1);
+        let due = Instant::now() + Duration::from_millis(gap_ms.into());
+        open.pending.set(Some((due, report.to_vec())));
+        true
+    }
+
     /// Steady tone on both pads.
     pub fn tone(&self, id: u32, tone: Tone) -> bool {
         self.open

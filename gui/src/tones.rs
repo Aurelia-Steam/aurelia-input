@@ -1,0 +1,411 @@
+//! Chime tuner: play tones by ear.
+
+use std::time::{Duration, Instant};
+
+use aurelia_input::settings::Settings;
+use egui::{Key, RichText, Ui};
+use serde_json::json;
+
+use crate::conn::Conn;
+use crate::theme;
+
+const MIN_HZ: f32 = 50.0;
+const MAX_HZ: f32 = 8000.0;
+const NOTES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
+const SIDES: [&str; 3] = ["both", "left", "right"];
+
+/// Nearest note and cents off.
+pub fn note_name(hz: f32) -> String {
+    let midi = 69.0 + 12.0 * (hz / 440.0).log2();
+    let near = midi.round();
+    let cents = ((midi - near) * 100.0).round() as i32;
+    let n = near as i32;
+    format!(
+        "{}{} {cents:+}c",
+        NOTES[n.rem_euclid(12) as usize],
+        n.div_euclid(12) - 1
+    )
+}
+
+/// Slider position, 0 to 1.
+fn to_pos(hz: f32) -> f32 {
+    (hz.clamp(MIN_HZ, MAX_HZ) / MIN_HZ).ln() / (MAX_HZ / MIN_HZ).ln()
+}
+
+fn from_pos(pos: f32) -> f32 {
+    MIN_HZ * (MAX_HZ / MIN_HZ).powf(pos)
+}
+
+pub struct Tones {
+    hz: f32,
+    duration_ms: u16,
+    gain_db: i8,
+    lfo_hz: u16,
+    lfo_depth: u8,
+    sweep: bool,
+    sweep_to: u16,
+    click: bool,
+    click_micros: u16,
+    gap_ms: u16,
+    side: &'static str,
+    play_on_release: bool,
+    desktop: u16,
+    gamepad: u16,
+    loaded: bool,
+    /// Second A/B tone, when due.
+    queued: Option<(Instant, u16)>,
+    status: String,
+}
+
+impl Default for Tones {
+    fn default() -> Self {
+        Self {
+            hz: 988.0,
+            duration_ms: 70,
+            gain_db: -15,
+            lfo_hz: 988,
+            lfo_depth: 40,
+            sweep: false,
+            sweep_to: 1976,
+            click: true,
+            click_micros: 20000,
+            gap_ms: 50,
+            side: "both",
+            play_on_release: true,
+            desktop: 988,
+            gamepad: 1976,
+            loaded: false,
+            queued: None,
+            status: String::new(),
+        }
+    }
+}
+
+impl Tones {
+    /// Start from the saved chime.
+    fn load(&mut self, conn: &mut Conn) {
+        self.loaded = true;
+        let Ok(s) = conn.get::<Settings>("settings.get", json!({})) else {
+            return;
+        };
+        let c = s.chime;
+        self.desktop = c.desktop_hz;
+        self.gamepad = c.gamepad_hz;
+        self.hz = c.desktop_hz.into();
+        self.duration_ms = c.duration_ms;
+        self.gain_db = c.gain_db;
+        self.lfo_hz = c.lfo_hz;
+        self.lfo_depth = c.lfo_depth;
+        self.click = c.click_micros > 0;
+        if c.click_micros > 0 {
+            self.click_micros = c.click_micros;
+        }
+        self.gap_ms = c.gap_ms;
+    }
+
+    fn current(&self) -> u16 {
+        self.hz.round() as u16
+    }
+
+    fn play(&mut self, conn: &mut Conn, hz: u16) {
+        let mut params = json!({
+            "hz": hz,
+            "duration_ms": self.duration_ms,
+            "gain_db": self.gain_db,
+            "lfo_hz": self.lfo_hz,
+            "lfo_depth": self.lfo_depth,
+            "side": self.side,
+            "click_micros": if self.click { self.click_micros } else { 0 },
+            "gap_ms": self.gap_ms,
+        });
+        if self.sweep {
+            params["sweep_to"] = json!(self.sweep_to);
+        }
+        self.status = match conn.call("haptics.tone", params) {
+            Ok(r) if r["played"].as_u64() == Some(0) => "No controller to play on".into(),
+            Ok(r) => format!(
+                "Sent {hz} Hz ({}): {}",
+                note_name(hz.into()),
+                r["report"].as_str().unwrap_or("")
+            ),
+            Err(e) => e,
+        };
+    }
+
+    fn set_hz(&mut self, hz: f32) {
+        self.hz = hz.clamp(20.0, 20000.0);
+    }
+
+    /// Change pitch and hear it.
+    fn nudge(&mut self, conn: &mut Conn, hz: f32) {
+        self.set_hz(hz);
+        self.play(conn, self.current());
+    }
+
+    fn save_chime(&mut self, conn: &mut Conn) {
+        let chime = json!({ "chime": {
+            "desktop_hz": self.desktop,
+            "gamepad_hz": self.gamepad,
+            "duration_ms": self.duration_ms,
+            "gain_db": self.gain_db,
+            "lfo_hz": self.lfo_hz,
+            "lfo_depth": self.lfo_depth,
+            "click_micros": if self.click { self.click_micros } else { 0 },
+            "gap_ms": self.gap_ms,
+        }});
+        self.status = match conn.call("settings.set", chime) {
+            Ok(_) => "Saved as the mode chime".into(),
+            Err(e) => e,
+        };
+    }
+
+    pub fn ui(&mut self, ui: &mut Ui, conn: &mut Conn) {
+        if !self.loaded {
+            self.load(conn);
+        }
+        if let Some((due, hz)) = self.queued {
+            if Instant::now() >= due {
+                self.queued = None;
+                self.play(conn, hz);
+            } else {
+                ui.ctx().request_repaint_after(due - Instant::now());
+            }
+        }
+        self.keys(ui, conn);
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.heading("Chime tuner");
+            ui.label(
+                RichText::new("Play tones on the trackpads to pick mode chimes by ear.")
+                    .color(egui::Color32::GRAY),
+            );
+            ui.add_space(8.0);
+            self.pitch(ui, conn);
+            ui.add_space(8.0);
+            self.shape(ui);
+            ui.add_space(8.0);
+            ui.separator();
+            self.slots(ui, conn);
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.button("▶ Play  (Space)").clicked() {
+                    self.play(conn, self.current());
+                }
+                if ui.button("A/B both slots").clicked() {
+                    self.play(conn, self.desktop);
+                    self.queued = Some((Instant::now() + Duration::from_millis(800), self.gamepad));
+                }
+                if ui
+                    .button(RichText::new("Save as mode chime").color(theme::ACCENT))
+                    .on_hover_text("Desktop and gamepad pitch plus the shape above")
+                    .clicked()
+                {
+                    self.save_chime(conn);
+                }
+                if ui.button("Reload saved").clicked() {
+                    self.load(conn);
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(&self.status)
+                    .small()
+                    .color(egui::Color32::GRAY),
+            );
+            ui.label(
+                RichText::new("Keys: Space plays, ←/→ ±1 Hz, ↑/↓ ±1 semitone")
+                    .small()
+                    .color(egui::Color32::GRAY),
+            );
+        });
+    }
+
+    /// Shortcuts when no field has focus.
+    fn keys(&mut self, ui: &Ui, conn: &mut Conn) {
+        if ui.ctx().memory(|m| m.focused().is_some()) {
+            return;
+        }
+        let semi = 2f32.powf(1.0 / 12.0);
+        let (space, left, right, up, down) = ui.input(|i| {
+            (
+                i.key_pressed(Key::Space),
+                i.key_pressed(Key::ArrowLeft),
+                i.key_pressed(Key::ArrowRight),
+                i.key_pressed(Key::ArrowUp),
+                i.key_pressed(Key::ArrowDown),
+            )
+        });
+        if space {
+            self.play(conn, self.current());
+        }
+        if left {
+            self.nudge(conn, self.hz - 1.0);
+        }
+        if right {
+            self.nudge(conn, self.hz + 1.0);
+        }
+        if up {
+            self.nudge(conn, self.hz * semi);
+        }
+        if down {
+            self.nudge(conn, self.hz / semi);
+        }
+    }
+
+    fn pitch(&mut self, ui: &mut Ui, conn: &mut Conn) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Frequency").strong());
+            let mut hz = self.hz;
+            let r = ui.add(
+                egui::DragValue::new(&mut hz)
+                    .range(20.0..=20000.0)
+                    .speed(1.0)
+                    .max_decimals(0)
+                    .suffix(" Hz"),
+            );
+            if r.changed() {
+                self.set_hz(hz);
+            }
+            if r.lost_focus() {
+                self.play(conn, self.current());
+            }
+            ui.label(
+                RichText::new(note_name(self.hz))
+                    .size(18.0)
+                    .color(theme::ACCENT),
+            );
+        });
+        let mut pos = to_pos(self.hz);
+        let width = ui.available_width().min(640.0);
+        ui.spacing_mut().slider_width = width;
+        let r = ui.add(egui::Slider::new(&mut pos, 0.0..=1.0).show_value(false));
+        if r.changed() {
+            self.set_hz(from_pos(pos));
+        }
+        if self.play_on_release && r.drag_stopped() {
+            self.play(conn, self.current());
+        }
+        ui.horizontal(|ui| {
+            let semi = 2f32.powf(1.0 / 12.0);
+            let cent10 = 2f32.powf(0.1 / 12.0);
+            let ratios = [
+                ("−oct", 0.5),
+                ("−semi", 1.0 / semi),
+                ("−10c", 1.0 / cent10),
+                ("+10c", cent10),
+                ("+semi", semi),
+                ("+oct", 2.0),
+            ];
+            for (label, k) in ratios {
+                if ui.button(label).clicked() {
+                    self.nudge(conn, self.hz * k);
+                }
+            }
+            ui.separator();
+            for d in [-10.0, -1.0, 1.0, 10.0] {
+                if ui.button(format!("{d:+} Hz")).clicked() {
+                    self.nudge(conn, self.hz + d);
+                }
+            }
+        });
+    }
+
+    fn shape(&mut self, ui: &mut Ui) {
+        egui::Grid::new("tone-shape")
+            .num_columns(4)
+            .spacing([18.0, 8.0])
+            .show(ui, |ui| {
+                ui.label("Length");
+                ui.add(
+                    egui::DragValue::new(&mut self.duration_ms)
+                        .range(1..=5000)
+                        .suffix(" ms"),
+                );
+                ui.label("Volume");
+                ui.add(
+                    egui::DragValue::new(&mut self.gain_db)
+                        .range(-60..=20)
+                        .suffix(" dB"),
+                );
+                ui.end_row();
+                ui.label("Wobble rate");
+                ui.add(
+                    egui::DragValue::new(&mut self.lfo_hz)
+                        .range(0..=1000)
+                        .suffix(" Hz"),
+                );
+                ui.label("Wobble depth");
+                ui.add(egui::DragValue::new(&mut self.lfo_depth).range(0..=255));
+                ui.end_row();
+                ui.checkbox(&mut self.sweep, "Sweep to");
+                ui.add_enabled(
+                    self.sweep,
+                    egui::DragValue::new(&mut self.sweep_to)
+                        .range(50..=20000)
+                        .suffix(" Hz"),
+                );
+                ui.label("Side");
+                egui::ComboBox::from_id_salt("tone-side")
+                    .selected_text(self.side)
+                    .show_ui(ui, |ui| {
+                        for s in SIDES {
+                            ui.selectable_value(&mut self.side, s, s);
+                        }
+                    });
+                ui.end_row();
+                ui.checkbox(&mut self.click, "Click first");
+                ui.add_enabled(
+                    self.click,
+                    egui::DragValue::new(&mut self.click_micros)
+                        .range(0..=65535)
+                        .speed(100.0)
+                        .suffix(" µs"),
+                );
+                ui.label("Gap");
+                ui.add_enabled(
+                    self.click,
+                    egui::DragValue::new(&mut self.gap_ms)
+                        .range(0..=1000)
+                        .suffix(" ms"),
+                );
+                ui.end_row();
+                ui.checkbox(&mut self.play_on_release, "Play on slider release");
+                ui.end_row();
+            });
+    }
+
+    fn slots(&mut self, ui: &mut Ui, conn: &mut Conn) {
+        egui::Grid::new("tone-slots")
+            .num_columns(3)
+            .spacing([18.0, 8.0])
+            .show(ui, |ui| {
+                for gamepad in [false, true] {
+                    let (name, hz) = if gamepad {
+                        ("Gamepad", self.gamepad)
+                    } else {
+                        ("Desktop", self.desktop)
+                    };
+                    ui.label(RichText::new(name).strong());
+                    ui.label(format!("{hz} Hz  {}", note_name(hz.into())));
+                    ui.horizontal(|ui| {
+                        if ui.button("Store current").clicked() {
+                            let cur = self.current();
+                            if gamepad {
+                                self.gamepad = cur;
+                            } else {
+                                self.desktop = cur;
+                            }
+                        }
+                        if ui.button("Load").clicked() {
+                            self.set_hz(hz.into());
+                        }
+                        if ui.button("Play").clicked() {
+                            self.play(conn, hz);
+                        }
+                    });
+                    ui.end_row();
+                }
+            });
+    }
+}

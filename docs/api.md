@@ -192,6 +192,7 @@ Params are a JSON object; `{}` or omitted when none are needed.
 | `settings.reset` | — | default settings |
 | `haptics.chime` | `{mode?}` | `{played}`: plays the mode chime |
 | `haptics.pulse` | `{side: "left" \| "right", micros}` | `{played}` |
+| `haptics.tone` | `{hz, duration_ms?, gain_db?, lfo_hz?, lfo_depth?, side?, sweep_to?, click_micros?, gap_ms?}` | `{played, report}`: one free tone, or a sweep up to `sweep_to`; defaults 70 ms, −15 dB, both sides, no click |
 | `subscribe` / `unsubscribe` | `{topics: [..]}` | `{topics}`: this connection's topics |
 | `input.capture` | `{enabled}` | `{capture}` |
 | `daemon.quit` | — | `{quitting: true}` |

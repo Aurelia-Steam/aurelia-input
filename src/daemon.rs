@@ -783,6 +783,19 @@ impl Daemon {
                     .count();
                 Ok(json!({ "played": played }))
             }
+            "haptics.tone" => {
+                let t: ToneParams = rpc::params(p)?;
+                let report = t.report()?;
+                let played = self
+                    .real_ids()
+                    .into_iter()
+                    .filter(|&id| {
+                        self.pads
+                            .play_after_click(id, t.click_micros, t.gap_ms, &report)
+                    })
+                    .count();
+                Ok(json!({ "played": played, "report": hex(&report) }))
+            }
             "subscribe" | "unsubscribe" => {
                 let Topics { topics } = rpc::params(p)?;
                 if let Some(bad) = topics.iter().find(|t| !TOPICS.contains(&t.as_str())) {
@@ -917,6 +930,88 @@ struct ModeOpt {
 struct Pulse {
     side: String,
     micros: u16,
+}
+
+/// Free tone for tuning by ear.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToneParams {
+    hz: u16,
+    #[serde(default = "tone_ms")]
+    duration_ms: u16,
+    #[serde(default = "tone_gain")]
+    gain_db: i8,
+    #[serde(default)]
+    lfo_hz: u16,
+    #[serde(default)]
+    lfo_depth: u8,
+    #[serde(default = "both")]
+    side: String,
+    /// Sweep end; none plays a tone.
+    #[serde(default)]
+    sweep_to: Option<u16>,
+    #[serde(default)]
+    click_micros: u16,
+    #[serde(default = "tone_gap")]
+    gap_ms: u16,
+}
+
+fn tone_ms() -> u16 {
+    70
+}
+
+fn tone_gain() -> i8 {
+    -15
+}
+
+fn tone_gap() -> u16 {
+    50
+}
+
+fn both() -> String {
+    "both".into()
+}
+
+impl ToneParams {
+    fn report(&self) -> Result<Vec<u8>, RpcError> {
+        let side: u8 = match self.side.as_str() {
+            "left" => 1,
+            "right" => 2,
+            "both" => 3,
+            other => return Err(RpcError::params(format!("side {other}"))),
+        };
+        if !(20..=20000).contains(&self.hz) || self.duration_ms == 0 || self.duration_ms > 5000 {
+            return Err(RpcError::params("hz 20..20000, duration_ms 1..5000"));
+        }
+        let mut report = match self.sweep_to {
+            Some(end_hz) => crate::device::sweep_report(crate::device::Sweep {
+                side: PadSide::Left,
+                gain_db: self.gain_db,
+                duration_ms: self.duration_ms,
+                start_hz: self.hz,
+                end_hz,
+            })
+            .to_vec(),
+            None => crate::device::tone_report(crate::device::Tone {
+                gain_db: self.gain_db,
+                hz: self.hz,
+                duration_ms: self.duration_ms,
+                lfo_hz: self.lfo_hz,
+                lfo_depth: self.lfo_depth,
+            })
+            .to_vec(),
+        };
+        report[1] = side;
+        Ok(report)
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[derive(Deserialize)]

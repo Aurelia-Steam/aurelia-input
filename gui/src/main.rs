@@ -8,6 +8,7 @@ mod keys;
 mod pad;
 mod settings;
 mod steam;
+mod tones;
 
 use egui::{Color32, RichText};
 use serde_json::{Value, json};
@@ -42,6 +43,7 @@ enum Page {
     Controls,
     Games,
     Settings,
+    Tones,
 }
 
 struct App {
@@ -50,6 +52,7 @@ struct App {
     controls: Controls,
     games: Games,
     settings: SettingsPage,
+    tones: tones::Tones,
     live: Live,
     status: Value,
     loaded: bool,
@@ -65,6 +68,7 @@ impl App {
             controls: Controls::default(),
             games: Games::default(),
             settings: SettingsPage::default(),
+            tones: tones::Tones::default(),
             live: Live::default(),
             status: Value::Null,
             loaded: false,
@@ -212,6 +216,7 @@ impl eframe::App for App {
                     (Page::Controls, "Controls"),
                     (Page::Games, "Games"),
                     (Page::Settings, "Settings"),
+                    (Page::Tones, "Chime tuner"),
                 ] {
                     let text = RichText::new(label).size(16.0);
                     let button = egui::Button::selectable(self.page == page, text)
@@ -243,6 +248,7 @@ impl eframe::App for App {
                     self.games.ui(ui, &mut self.conn, &rows, &session);
                 }
                 Page::Settings => self.settings.ui(ui, &mut self.conn, &rows),
+                Page::Tones => self.tones.ui(ui, &mut self.conn),
             }
         });
     }
@@ -258,6 +264,7 @@ fn start_page() -> Page {
     match name.map(String::as_str) {
         Some("games") => Page::Games,
         Some("settings") => Page::Settings,
+        Some("chime") => Page::Tones,
         _ => Page::Controls,
     }
 }
