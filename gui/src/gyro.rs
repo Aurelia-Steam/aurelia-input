@@ -106,10 +106,7 @@ fn to_view(att: &Attitude, v: V3) -> V3 {
 /// Slab half sizes: wide, thin, deep.
 const HALF: V3 = [1.0, 0.2, 0.62];
 
-/// Corner tick length, edge fraction.
-const TICK: f32 = 0.28;
-
-/// Draw corners and logo inside rect.
+/// Draw edges and logo inside rect.
 pub fn draw(p: &Painter, rect: Rect, att: &Attitude, logo: TextureId) {
     let scale = rect.width() * 0.36;
     let centre = rect.center();
@@ -128,7 +125,7 @@ pub fn draw(p: &Painter, rect: Rect, att: &Attitude, logo: TextureId) {
         colour.gamma_multiply(0.35)
     };
     let mut mesh = Mesh::with_texture(logo);
-    let span = HALF[2] * 0.85 / HALF[0];
+    let span = HALF[2] * 0.85 / HALF[0] * 0.3;
     for (x, z, u, v) in [
         (-span, -span, 0.0, 0.0),
         (span, -span, 1.0, 0.0),
@@ -145,26 +142,26 @@ pub fn draw(p: &Painter, rect: Rect, att: &Attitude, logo: TextureId) {
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
     p.add(egui::Shape::mesh(mesh));
-    // Corner ticks along each edge.
-    let far = (0..8)
-        .map(|i| project(corner(i)).1)
-        .fold(f32::INFINITY, f32::min);
+    // All twelve edges; hidden ones dim.
+    let facing = |axis: usize, sign: f32| {
+        let mut n = [0.0; 3];
+        n[axis] = sign;
+        to_view(att, n)[2] > 0.0
+    };
     for i in 0..8 {
-        let c = corner(i);
-        let (at, depth) = project(c);
-        let back = (depth - far).abs() < 1e-4;
-        let stroke = Stroke::new(
-            if back { 1.2 } else { 2.0 },
-            if back {
-                colour.gamma_multiply(0.4)
-            } else {
-                colour
-            },
-        );
         for axis in 0..3 {
-            let mut end = c;
-            end[axis] -= c[axis] * 2.0 * TICK;
-            p.line_segment([at, project(end).0], stroke);
+            let bit = 1 << axis;
+            if i & bit != 0 {
+                continue;
+            }
+            let (c, d) = (corner(i), corner(i | bit));
+            let seen = (0..3).filter(|&o| o != axis).any(|o| facing(o, c[o]));
+            let stroke = if seen {
+                Stroke::new(1.8, colour)
+            } else {
+                Stroke::new(1.0, colour.gamma_multiply(0.35))
+            };
+            p.line_segment([project(c).0, project(d).0], stroke);
         }
     }
 }
