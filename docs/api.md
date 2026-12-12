@@ -192,7 +192,8 @@ Params are a JSON object; `{}` or omitted when none are needed.
 | `settings.reset` | — | default settings |
 | `haptics.chime` | `{mode?}` | `{played}`: plays the mode chime |
 | `haptics.pulse` | `{side: "left" \| "right", micros}` | `{played}` |
-| `haptics.tone` | `{hz, duration_ms?, gain_db?, lfo_hz?, lfo_depth?, side?, sweep_to?, click_micros?, gap_ms?}` | `{played, report}`: one free tone, or a sweep up to `sweep_to`; defaults 70 ms, −15 dB, both sides, no click |
+| `haptics.tone` | `{hz, duration_ms?, gain_db?, lfo_hz?, lfo_depth?, side?, sweep_to?, click_micros?, gap_ms?}` | `{played, report}`: one free tone on the trackpad actuators, or a sweep up to `sweep_to`; `side` is `left`, `right`, `both` or a raw side byte; defaults 70 ms, −15 dB, both, no click |
+| `haptics.rumble` | `{low?, high?, ms?}` | `{played}`: grip motors, 0 to 1 each, default 300 ms |
 | `subscribe` / `unsubscribe` | `{topics: [..]}` | `{topics}`: this connection's topics |
 | `input.capture` | `{enabled}` | `{capture}` |
 | `daemon.quit` | — | `{quitting: true}` |

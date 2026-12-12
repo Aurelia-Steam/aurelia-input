@@ -783,6 +783,19 @@ impl Daemon {
                     .count();
                 Ok(json!({ "played": played }))
             }
+            "haptics.rumble" => {
+                let r: RumbleParams = rpc::params(p)?;
+                let ok = |v: f32| (0.0..=1.0).contains(&v);
+                if !ok(r.low) || !ok(r.high) || r.ms > 5000 {
+                    return Err(RpcError::params("low, high 0..1, ms up to 5000"));
+                }
+                let played = self
+                    .real_ids()
+                    .into_iter()
+                    .filter(|&id| self.pads.rumble(id, r.low, r.high, r.ms))
+                    .count();
+                Ok(json!({ "played": played }))
+            }
             "haptics.tone" => {
                 let t: ToneParams = rpc::params(p)?;
                 let report = t.report()?;
@@ -945,8 +958,9 @@ struct ToneParams {
     lfo_hz: u16,
     #[serde(default)]
     lfo_depth: u8,
+    /// left, right, both, or raw byte.
     #[serde(default = "both")]
-    side: String,
+    side: Value,
     /// Sweep end; none plays a tone.
     #[serde(default)]
     sweep_to: Option<u16>,
@@ -968,17 +982,36 @@ fn tone_gap() -> u16 {
     50
 }
 
-fn both() -> String {
-    "both".into()
+fn both() -> Value {
+    json!("both")
+}
+
+/// Grip motor test.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RumbleParams {
+    #[serde(default)]
+    low: f32,
+    #[serde(default)]
+    high: f32,
+    #[serde(default = "rumble_ms")]
+    ms: u32,
+}
+
+fn rumble_ms() -> u32 {
+    300
 }
 
 impl ToneParams {
     fn report(&self) -> Result<Vec<u8>, RpcError> {
-        let side: u8 = match self.side.as_str() {
-            "left" => 1,
-            "right" => 2,
-            "both" => 3,
-            other => return Err(RpcError::params(format!("side {other}"))),
+        let side: u8 = match (&self.side, self.side.as_u64()) {
+            (_, Some(raw)) => {
+                u8::try_from(raw).map_err(|_| RpcError::params("side byte 0..255"))?
+            }
+            (Value::String(s), _) if s == "left" => 1,
+            (Value::String(s), _) if s == "right" => 2,
+            (Value::String(s), _) if s == "both" => 3,
+            (other, _) => return Err(RpcError::params(format!("side {other}"))),
         };
         if !(20..=20000).contains(&self.hz) || self.duration_ms == 0 || self.duration_ms > 5000 {
             return Err(RpcError::params("hz 20..20000, duration_ms 1..5000"));

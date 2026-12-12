@@ -14,7 +14,6 @@ const MAX_HZ: f32 = 8000.0;
 const NOTES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
-const SIDES: [&str; 3] = ["both", "left", "right"];
 
 /// Nearest note and cents off.
 pub fn note_name(hz: f32) -> String {
@@ -49,7 +48,13 @@ pub struct Tones {
     click: bool,
     click_micros: u16,
     gap_ms: u16,
-    side: &'static str,
+    /// Trackpad actuators that sound.
+    pad_left: bool,
+    pad_right: bool,
+    /// Experimental raw side byte.
+    raw_side: Option<u8>,
+    grip_strength: f32,
+    grip_ms: u32,
     play_on_release: bool,
     desktop: u16,
     gamepad: u16,
@@ -72,7 +77,11 @@ impl Default for Tones {
             click: true,
             click_micros: 20000,
             gap_ms: 50,
-            side: "both",
+            pad_left: true,
+            pad_right: true,
+            raw_side: None,
+            grip_strength: 0.5,
+            grip_ms: 300,
             play_on_release: true,
             desktop: 988,
             gamepad: 1976,
@@ -109,14 +118,31 @@ impl Tones {
         self.hz.round() as u16
     }
 
+    /// Side value for the daemon.
+    fn side(&self) -> Option<serde_json::Value> {
+        if let Some(raw) = self.raw_side {
+            return Some(json!(raw));
+        }
+        match (self.pad_left, self.pad_right) {
+            (true, true) => Some(json!("both")),
+            (true, false) => Some(json!("left")),
+            (false, true) => Some(json!("right")),
+            (false, false) => None,
+        }
+    }
+
     fn play(&mut self, conn: &mut Conn, hz: u16) {
+        let Some(side) = self.side() else {
+            self.status = "Pick a trackpad actuator first".into();
+            return;
+        };
         let mut params = json!({
             "hz": hz,
             "duration_ms": self.duration_ms,
             "gain_db": self.gain_db,
             "lfo_hz": self.lfo_hz,
             "lfo_depth": self.lfo_depth,
-            "side": self.side,
+            "side": side,
             "click_micros": if self.click { self.click_micros } else { 0 },
             "gap_ms": self.gap_ms,
         });
@@ -181,6 +207,8 @@ impl Tones {
                     .color(egui::Color32::GRAY),
             );
             ui.add_space(8.0);
+            self.actuators(ui, conn);
+            ui.add_space(10.0);
             self.pitch(ui, conn);
             ui.add_space(8.0);
             self.shape(ui);
@@ -345,14 +373,6 @@ impl Tones {
                         .range(50..=20000)
                         .suffix(" Hz"),
                 );
-                ui.label("Side");
-                egui::ComboBox::from_id_salt("tone-side")
-                    .selected_text(self.side)
-                    .show_ui(ui, |ui| {
-                        for s in SIDES {
-                            ui.selectable_value(&mut self.side, s, s);
-                        }
-                    });
                 ui.end_row();
                 ui.checkbox(&mut self.click, "Click first");
                 ui.add_enabled(
@@ -373,6 +393,78 @@ impl Tones {
                 ui.checkbox(&mut self.play_on_release, "Play on slider release");
                 ui.end_row();
             });
+    }
+
+    fn rumble(&mut self, conn: &mut Conn, low: f32, high: f32) {
+        let params = json!({ "low": low, "high": high, "ms": self.grip_ms });
+        self.status = match conn.call("haptics.rumble", params) {
+            Ok(r) if r["played"].as_u64() == Some(0) => "No controller to rumble".into(),
+            Ok(_) => format!("Grip rumble low {low:.2}, high {high:.2}"),
+            Err(e) => e,
+        };
+    }
+
+    /// The four LRAs, as cards.
+    fn actuators(&mut self, ui: &mut Ui, conn: &mut Conn) {
+        ui.label(RichText::new("Actuators").strong());
+        ui.label(
+            RichText::new(
+                "Four LRAs: one under each trackpad for tones and clicks, \
+                 one in each grip for rumble.",
+            )
+            .small()
+            .color(egui::Color32::GRAY),
+        );
+        ui.add_space(4.0);
+        let raw = self.raw_side.is_some();
+        ui.horizontal(|ui| {
+            let strength = self.grip_strength;
+            if grip_card(ui, "Left grip", "rumble · low motor") {
+                self.rumble(conn, strength, 0.0);
+            }
+            pad_card(ui, "Left trackpad", &mut self.pad_left, raw);
+            pad_card(ui, "Right trackpad", &mut self.pad_right, raw);
+            if grip_card(ui, "Right grip", "rumble · high motor") {
+                self.rumble(conn, 0.0, strength);
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Grip test");
+            ui.add(egui::Slider::new(&mut self.grip_strength, 0.05..=1.0).text("strength"));
+            ui.add(
+                egui::DragValue::new(&mut self.grip_ms)
+                    .range(20..=5000)
+                    .suffix(" ms"),
+            );
+            if ui.button("Both grips").clicked() {
+                let k = self.grip_strength;
+                self.rumble(conn, k, k);
+            }
+        });
+        ui.horizontal(|ui| {
+            let mut on = raw;
+            if ui
+                .checkbox(&mut on, "Raw side byte")
+                .on_hover_text(
+                    "Experimental: try other actuator addresses; 1 left, 2 right, 3 both",
+                )
+                .changed()
+            {
+                self.raw_side = on.then_some(3);
+            }
+            if let Some(b) = self.raw_side.as_mut() {
+                ui.add(
+                    egui::DragValue::new(b)
+                        .range(0..=255)
+                        .hexadecimal(2, false, true),
+                );
+                ui.label(
+                    RichText::new(format!("0b{b:08b}"))
+                        .monospace()
+                        .color(egui::Color32::GRAY),
+                );
+            }
+        });
     }
 
     fn slots(&mut self, ui: &mut Ui, conn: &mut Conn) {
@@ -408,4 +500,63 @@ impl Tones {
                 }
             });
     }
+}
+
+const CARD: egui::Vec2 = egui::vec2(150.0, 64.0);
+
+/// Toggle card for a trackpad LRA.
+fn pad_card(ui: &mut Ui, name: &str, on: &mut bool, raw: bool) {
+    let active = *on && !raw;
+    let frame = egui::Frame::group(ui.style()).stroke(egui::Stroke::new(
+        if active { 2.0 } else { 1.0 },
+        if active {
+            theme::ACCENT
+        } else {
+            ui.visuals().widgets.noninteractive.bg_stroke.color
+        },
+    ));
+    let resp = frame
+        .show(ui, |ui| {
+            ui.set_width(CARD.x);
+            ui.set_min_height(CARD.y);
+            ui.vertical_centered(|ui| {
+                ui.label(RichText::new(name).strong());
+                ui.label(
+                    RichText::new("tones · clicks")
+                        .small()
+                        .color(egui::Color32::GRAY),
+                );
+                let text = match (raw, *on) {
+                    (true, _) => "raw byte in use",
+                    (false, true) => "● plays",
+                    (false, false) => "○ off",
+                };
+                ui.label(RichText::new(text).color(if active {
+                    theme::ACCENT
+                } else {
+                    egui::Color32::GRAY
+                }));
+            });
+        })
+        .response
+        .interact(egui::Sense::click())
+        .on_hover_text("Click to include or leave out");
+    if resp.clicked() && !raw {
+        *on = !*on;
+    }
+}
+
+/// Card for a grip LRA; true to test.
+fn grip_card(ui: &mut Ui, name: &str, role: &str) -> bool {
+    let mut test = false;
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.set_width(CARD.x);
+        ui.set_min_height(CARD.y);
+        ui.vertical_centered(|ui| {
+            ui.label(RichText::new(name).strong());
+            ui.label(RichText::new(role).small().color(egui::Color32::GRAY));
+            test = ui.small_button("▶ Test").clicked();
+        });
+    });
+    test
 }
