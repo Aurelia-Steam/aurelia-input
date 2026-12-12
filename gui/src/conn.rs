@@ -89,6 +89,11 @@ impl Conn {
                 self.last_try = None;
                 Err(e.message)
             }
+            // Daemon predates this GUI.
+            Err(e) if e.code == aurelia_input::rpc::code::METHOD_NOT_FOUND => Err(format!(
+                "The daemon is older than this GUI ({method} missing). Rebuild it with \
+                 `cargo build --features daemon,tray` and restart it."
+            )),
             Err(e) => Err(match &e.data {
                 Some(d) => format!("{}: {d}", e.message),
                 None => e.message,
