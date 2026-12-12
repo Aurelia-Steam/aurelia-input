@@ -56,7 +56,7 @@ pub struct Tones {
     grip_strength: f32,
     grip_ms: u32,
     /// Trackpad strength percent, left/right.
-    tick_micros: [u16; 2],
+    tick_gain: [i8; 2],
     /// Trackpad tick spacing, left/right.
     tick_spacing: [f32; 2],
     /// Built-in effect or script probe.
@@ -89,7 +89,7 @@ impl Default for Tones {
             raw_side: None,
             grip_strength: 0.5,
             grip_ms: 300,
-            tick_micros: [aurelia_input::device::TICK_MICROS; 2],
+            tick_gain: [0; 2],
             tick_spacing: [0.09, 0.09],
             probe_id: 0,
             probe_gain: 0,
@@ -110,8 +110,8 @@ impl Tones {
         let Ok(s) = conn.get::<Settings>("settings.get", json!({})) else {
             return;
         };
-        let tick = s.trackpad_tick_micros;
-        self.tick_micros = [tick.left, tick.right];
+        let tick = s.trackpad_tick_gain_db;
+        self.tick_gain = [tick.left, tick.right];
         let tick = s.tuning.haptic_tick_distance;
         self.tick_spacing = [tick.left, tick.right];
         let c = s.chime;
@@ -457,11 +457,10 @@ impl Tones {
                 ui.spacing_mut().slider_width = FEEL_WIDTH - 90.0;
                 ui.label(RichText::new(name).strong());
                 ui.add_space(4.0);
-                ui.label("Tick strength (pulse length)");
+                ui.label("Tick strength (gain, −40 = off)");
                 let r = ui.add(
-                    egui::Slider::new(&mut self.tick_micros[i], 0..=3000)
-                        .logarithmic(true)
-                        .suffix(" µs"),
+                    egui::Slider::new(&mut self.tick_gain[i], TICK_GAIN_OFF..=TICK_GAIN_MAX)
+                        .suffix(" dB"),
                 );
                 let strength_done = r.drag_stopped() || (r.changed() && !r.dragged());
                 ui.add_space(6.0);
@@ -475,7 +474,7 @@ impl Tones {
                     .on_hover_text("One medium tick at this strength")
                     .clicked();
                 if strength_done {
-                    let patch = json!({ "trackpad_tick_micros": { key: self.tick_micros[i] } });
+                    let patch = json!({ "trackpad_tick_gain_db": { key: self.tick_gain[i] } });
                     self.status = save(conn, patch, "tick strength");
                 }
                 if spacing_done {
@@ -485,8 +484,12 @@ impl Tones {
                     self.status = save(conn, patch, "tick spacing");
                 }
                 if strength_done || test {
-                    let params = json!({ "side": key, "micros": self.tick_micros[i] });
-                    if let Err(e) = conn.call("haptics.pulse", params) {
+                    let params = json!({
+                        "id": aurelia_input::device::HAPTIC_TICK,
+                        "side": key,
+                        "gain_db": self.tick_gain[i],
+                    });
+                    if let Err(e) = conn.call("haptics.command", params) {
                         self.status = e;
                     }
                 }
@@ -612,6 +615,8 @@ impl Tones {
             });
     }
 }
+
+use aurelia_input::device::{TICK_GAIN_MAX, TICK_GAIN_OFF};
 
 const CARD: egui::Vec2 = egui::vec2(150.0, 64.0);
 /// Width of one trackpad box.

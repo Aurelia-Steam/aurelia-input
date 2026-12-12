@@ -60,7 +60,7 @@ struct App {
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext<'_>, page: Page) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>, page: Page, start_error: Option<String>) -> Self {
         theme::apply(&cc.egui_ctx);
         Self {
             conn: Conn::new(cc.egui_ctx.clone()),
@@ -72,7 +72,7 @@ impl App {
             live: Live::default(),
             status: Value::Null,
             loaded: false,
-            start_error: None,
+            start_error,
         }
     }
 
@@ -270,6 +270,11 @@ fn start_page() -> Page {
 }
 
 fn main() -> eframe::Result {
+    #[cfg(target_os = "linux")]
+    if std::env::args().any(|a| a == conn::DAEMON_FLAG) {
+        conn::run_daemon();
+    }
+    let start_error = conn::refresh_daemon().err();
     let page = start_page();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -282,6 +287,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "aurelia-input-gui",
         options,
-        Box::new(move |cc| Ok(Box::new(App::new(cc, page)))),
+        Box::new(move |cc| Ok(Box::new(App::new(cc, page, start_error)))),
     )
 }

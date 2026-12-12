@@ -11,21 +11,12 @@ pub const POPUP_MS: u32 = 4000;
 /// Built-in desktop layout id.
 pub const DESKTOP_LAYOUT: &str = "desktop";
 
-/// Medium tick length per trackpad.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Medium tick gain per trackpad, dB.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct TickMicros {
-    pub left: u16,
-    pub right: u16,
-}
-
-impl Default for TickMicros {
-    fn default() -> Self {
-        Self {
-            left: crate::device::TICK_MICROS,
-            right: crate::device::TICK_MICROS,
-        }
-    }
+pub struct TickGain {
+    pub left: i8,
+    pub right: i8,
 }
 
 /// Mode popup on screen.
@@ -64,8 +55,8 @@ pub struct Settings {
     pub chime: Chime,
     /// Trackpad click pulse length.
     pub click_pulse_micros: u16,
-    /// Medium tick µs, scales low/high.
-    pub trackpad_tick_micros: TickMicros,
+    /// Medium tick dB; -40 is off.
+    pub trackpad_tick_gain_db: TickGain,
     /// Hold ≡ this long to switch.
     #[serde(serialize_with = "short_f32")]
     pub mode_hold_seconds: f32,
@@ -90,7 +81,7 @@ impl Default for Settings {
             tuning: Tuning::default(),
             chime: Chime::default(),
             click_pulse_micros: CLICK_PULSE_MICROS,
-            trackpad_tick_micros: TickMicros::default(),
+            trackpad_tick_gain_db: TickGain::default(),
             mode_hold_seconds: HOLD_SECONDS,
             popup: Popup::default(),
             start_mode: Mode::Gamepad,
@@ -112,9 +103,10 @@ impl Settings {
         if !(500..=60000).contains(&self.popup.ms) {
             out.push("popup.ms must be 500..60000".into());
         }
-        let TickMicros { left, right } = self.trackpad_tick_micros;
-        if left > 20000 || right > 20000 {
-            out.push("trackpad_tick_micros must be 0..20000".into());
+        let TickGain { left, right } = self.trackpad_tick_gain_db;
+        let range = crate::device::TICK_GAIN_OFF..=crate::device::TICK_GAIN_MAX;
+        if !range.contains(&left) || !range.contains(&right) {
+            out.push("trackpad_tick_gain_db must be -40..12".into());
         }
         if self.led_brightness.is_some_and(|b| b > 100) {
             out.push("led_brightness must be 0..100".into());

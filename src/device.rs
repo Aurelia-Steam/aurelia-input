@@ -292,19 +292,33 @@ pub const HAPTIC_PULSE_REPORT: u8 = 0x81;
 /// Click pulse, tuned on hardware.
 pub const CLICK_PULSE_MICROS: u16 = 50000;
 
-/// Medium tick, microseconds.
-pub const TICK_MICROS: u16 = 200;
+/// Firmware tick command id.
+pub const HAPTIC_TICK: u8 = 1;
+/// Tick gain at or below: off.
+pub const TICK_GAIN_OFF: i8 = -40;
+/// Loudest allowed tick gain.
+pub const TICK_GAIN_MAX: i8 = 12;
 
-/// Tick length scaled from medium.
-pub fn tick_micros(intensity: u8, medium: u16) -> u16 {
-    let medium = u32::from(medium);
-    let on = match intensity {
-        0 => 0,
-        1 => medium / 2,
-        2 => medium,
-        _ => medium * 7 / 4,
+/// Tick gain for an intensity.
+pub fn tick_gain_db(intensity: u8, medium: i8) -> Option<i8> {
+    if intensity == 0 || medium <= TICK_GAIN_OFF {
+        return None;
+    }
+    let offset = match intensity {
+        1 => -6,
+        2 => 0,
+        _ => 4,
     };
-    on.min(u32::from(u16::MAX)) as u16
+    Some(
+        medium
+            .saturating_add(offset)
+            .clamp(TICK_GAIN_OFF + 1, TICK_GAIN_MAX),
+    )
+}
+
+/// Firmware tick on one pad.
+pub fn tick_report(side: crate::engine::PadSide, gain_db: i8) -> [u8; 4] {
+    command_report(side_byte(side), HAPTIC_TICK, gain_db)
 }
 
 /// Pulse length per Steam intensity.

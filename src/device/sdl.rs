@@ -50,8 +50,8 @@ pub struct Controllers {
     open: Vec<Open>,
     chime: Chime,
     click_micros: u16,
-    /// Medium tick length, left/right.
-    tick_micros: [u16; 2],
+    /// Medium tick gain, left/right.
+    tick_gain: [i8; 2],
 }
 
 /// SDL's last error message.
@@ -105,7 +105,7 @@ impl Controllers {
             open: Vec::new(),
             chime: Chime::default(),
             click_micros: CLICK_PULSE_MICROS,
-            tick_micros: [crate::device::TICK_MICROS; 2],
+            tick_gain: [0; 2],
         })
     }
 
@@ -212,18 +212,30 @@ impl Controllers {
         self.click_micros = micros;
     }
 
-    /// Per-side medium tick, microseconds.
-    pub fn set_tick_micros(&mut self, left: u16, right: u16) {
-        self.tick_micros = [left, right];
+    /// Per-side medium tick gain, dB.
+    pub fn set_tick_gain(&mut self, left: i8, right: i8) {
+        self.tick_gain = [left, right];
     }
 
     /// Trackpad haptic tick, Steam intensity.
     pub fn haptic(&self, id: u32, haptic: Haptic) -> bool {
-        let on = match haptic.intensity {
-            level if level >= crate::engine::CLICK_HAPTIC_INTENSITY => self.click_micros,
-            level => crate::device::tick_micros(level, self.tick_micros[haptic.side as usize]),
+        if haptic.intensity >= crate::engine::CLICK_HAPTIC_INTENSITY {
+            let on = self.click_micros;
+            return on != 0 && self.pulse(id, haptic.side, on, 0, 1);
+        }
+        let medium = self.tick_gain[haptic.side as usize];
+        let Some(gain) = crate::device::tick_gain_db(haptic.intensity, medium) else {
+            return false;
         };
-        on != 0 && self.pulse(id, haptic.side, on, 0, 1)
+        let Some(open) = self.open.iter().find(|o| o.info.id == id) else {
+            return false;
+        };
+        // Never cut a playing click.
+        let slot = &open.playing[haptic.side as usize];
+        if slot.get().is_some_and(|(end, _)| Instant::now() < end) {
+            return false;
+        }
+        open.send_effect(&crate::device::tick_report(haptic.side, gain))
     }
 
     /// Raw trackpad pulse, microseconds.

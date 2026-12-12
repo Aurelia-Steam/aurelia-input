@@ -93,9 +93,9 @@ impl Pads {
         }
     }
 
-    pub fn set_tick_micros(&mut self, left: u16, right: u16) {
+    pub fn set_tick_gain(&mut self, left: i8, right: i8) {
         if let Some(sdl) = self.sdl.as_mut() {
-            sdl.set_tick_micros(left, right);
+            sdl.set_tick_gain(left, right);
         }
     }
 

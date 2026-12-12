@@ -128,11 +128,85 @@ pub fn daemon_binary() -> PathBuf {
 
 /// Start the daemon detached.
 pub fn start_daemon() -> Result<(), String> {
-    std::process::Command::new(daemon_binary())
-        .arg("run")
+    let mut command = daemon_command();
+    command
         .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Survive Ctrl-C on cargo run.
+        command.process_group(0);
+    }
+    command
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("start daemon: {e}"))
+}
+
+/// Dev builds run their own daemon.
+#[cfg(all(target_os = "linux", debug_assertions))]
+fn daemon_command() -> std::process::Command {
+    let exe = std::env::current_exe().unwrap_or_else(|_| daemon_binary());
+    let mut command = std::process::Command::new(exe);
+    command.arg(DAEMON_FLAG);
+    command
+}
+
+#[cfg(not(all(target_os = "linux", debug_assertions)))]
+fn daemon_command() -> std::process::Command {
+    let mut command = std::process::Command::new(daemon_binary());
+    command.arg("run");
+    command
+}
+
+/// Runs this binary as the daemon.
+pub const DAEMON_FLAG: &str = "--daemon";
+
+/// Swap in a daemon from this build.
+#[cfg(all(target_os = "linux", debug_assertions))]
+pub fn refresh_daemon() -> Result<(), String> {
+    if let Ok(mut client) = Client::connect() {
+        let status = client
+            .call("status", json!({}))
+            .map_err(|e| format!("daemon status: {e}"))?;
+        if status["build"].as_str() == Some(aurelia_input::BUILD) {
+            return Ok(());
+        }
+        eprintln!("aurelia-input-gui: restarting the daemon with this build");
+        client
+            .call("daemon.quit", json!({}))
+            .map_err(|e| format!("stop old daemon: {e}"))?;
+        drop(client);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Client::connect().is_ok() {
+            if Instant::now() > deadline {
+                return Err("the old daemon did not quit".into());
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+    start_daemon()
+}
+
+/// Release builds leave the daemon alone.
+#[cfg(not(all(target_os = "linux", debug_assertions)))]
+pub fn refresh_daemon() -> Result<(), String> {
+    Ok(())
+}
+
+/// Daemon mode, then exit.
+#[cfg(target_os = "linux")]
+pub fn run_daemon() -> ! {
+    let options = aurelia_input::daemon::Options {
+        tray: true,
+        ..Default::default()
+    };
+    match aurelia_input::daemon::run(options) {
+        Ok(()) => std::process::exit(0),
+        Err(e) => {
+            eprintln!("aurelia-input: {e}");
+            std::process::exit(1)
+        }
+    }
 }

@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::engine::PadSide;
 
 #[test]
 fn command_and_script_reports() {
@@ -31,10 +32,15 @@ fn rumble_report_layout() {
 }
 
 #[test]
-fn tick_lengths_scale_from_medium() {
-    assert_eq!(tick_micros(0, 200), 0);
-    assert_eq!(tick_micros(1, 200), 100);
-    assert_eq!(tick_micros(2, 200), 200);
-    assert_eq!(tick_micros(3, 200), 350);
-    assert_eq!(tick_micros(3, 60000), u16::MAX);
+fn tick_gain_follows_intensity() {
+    assert_eq!(tick_gain_db(0, 0), None);
+    assert_eq!(tick_gain_db(1, 0), Some(-6));
+    assert_eq!(tick_gain_db(2, -10), Some(-10));
+    assert_eq!(tick_gain_db(3, 10), Some(TICK_GAIN_MAX));
+    assert_eq!(tick_gain_db(2, TICK_GAIN_OFF), None);
+}
+
+#[test]
+fn tick_report_is_command_one() {
+    assert_eq!(tick_report(PadSide::Right, -6), [0x82, 2, 1, 0xfa]);
 }
