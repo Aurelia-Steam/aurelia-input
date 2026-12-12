@@ -15,8 +15,8 @@ pub const STICK_MOUSE_DEADZONE: f32 = 0.01;
 pub const HAPTIC_TICK_DISTANCE: f32 = 0.18;
 /// Steam default: medium.
 const DEFAULT_HAPTIC_INTENSITY: u8 = 2;
-/// Trackpad click feedback, always high.
-pub const CLICK_HAPTIC_INTENSITY: u8 = 3;
+/// Click level, above Steam's 0–3.
+pub const CLICK_HAPTIC_INTENSITY: u8 = 4;
 
 /// Which trackpad actuator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub enum PadSide {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Haptic {
     pub side: PadSide,
-    /// Steam scale: 1 low, 3 high.
+    /// 1 low, 3 high, 4 click.
     pub intensity: u8,
 }
 
@@ -164,8 +164,9 @@ fn trackpad<'p>(pad: &'p PadState, source: &str) -> Option<(PadSide, &'p crate::
 /// Steam haptic_intensity, 0 is off.
 fn haptic_intensity(group: &Group) -> u8 {
     setting(group, "haptic_intensity")
-        .and_then(|v| v.parse().ok())
+        .and_then(|v| v.parse::<u8>().ok())
         .unwrap_or(DEFAULT_HAPTIC_INTENSITY)
+        .min(3)
 }
 
 /// Tick when a trackpad clicks down.

@@ -61,7 +61,9 @@ pub fn pulse_micros(intensity: u8) -> u16 {
         0 => 0,
         1 => 200,
         2 => 400,
-        _ => 700,
+        3 => 700,
+        // Click: triple high.
+        _ => 2100,
     }
 }
 
