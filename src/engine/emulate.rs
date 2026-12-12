@@ -169,7 +169,7 @@ fn haptic_intensity(group: &Group) -> u8 {
         .min(3)
 }
 
-/// Tick when a trackpad clicks down.
+/// Pulse on click down and up.
 fn click_haptic(
     out: &mut Output,
     carry: &mut Carry,
@@ -182,7 +182,7 @@ fn click_haptic(
         "right_trackpad" => (PadSide::Right, Button::RightPadClick),
         _ => return,
     };
-    let edge = frame.pad.pressed(button) && !frame.prev.pressed(button);
+    let edge = frame.pad.pressed(button) != frame.prev.pressed(button);
     if edge && haptic_intensity(group) > 0 {
         // Finger shift shouldn't tick next.
         carry.travel[side as usize] = 0.0;

@@ -118,7 +118,7 @@ fn lifting_finger_resets_haptic_travel() {
 }
 
 #[test]
-fn trackpad_click_ticks_high_once() {
+fn trackpad_click_pulses_down_and_up() {
     let mut e = desktop();
     let click = Haptic {
         side: PadSide::Right,
@@ -129,6 +129,9 @@ fn trackpad_click_ticks_high_once() {
     assert_eq!(e.output().haptics, [click]);
     e.update(&pressed);
     assert!(e.output().haptics.is_empty());
+    // Release pulses too.
+    e.update(&touching(0.0, 0.0));
+    assert_eq!(e.output().haptics, [click]);
 }
 
 #[test]
