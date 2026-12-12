@@ -75,7 +75,7 @@ fn stick_mouse_scales_with_frame_time() {
 }
 
 #[test]
-fn stick_mouse_has_one_percent_deadzone() {
+fn stick_mouse_has_deadzone() {
     let mut e = desktop();
     e.set_frame_seconds(1.0);
     let pad = |x| PadState {
