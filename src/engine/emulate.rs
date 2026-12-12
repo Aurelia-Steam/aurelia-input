@@ -1,5 +1,7 @@
 //! Emulation bindings onto virtual devices.
 
+mod pointer;
+
 use super::source;
 use crate::binding::Command;
 use crate::config::Group;
@@ -7,6 +9,8 @@ use crate::pad::{Button, PadState, Stick};
 
 /// Trackpad pixels per unit swipe.
 pub const PAD_PIXELS: f32 = 400.0;
+/// Pad speed for full stick.
+pub const MOUSE_JOYSTICK_SPEED: f32 = 4.0;
 /// Stick mouse speed, pixels per second.
 pub const STICK_PIXELS_PER_SECOND: f32 = 1200.0;
 /// Stick mouse ignores this deflection.
@@ -41,6 +45,9 @@ pub struct Tuning {
     /// Trackpad pixels per unit swipe.
     #[serde(serialize_with = "crate::settings::short_f32")]
     pub pad_pixels: f32,
+    /// Pad units/s for full stick.
+    #[serde(serialize_with = "crate::settings::short_f32")]
+    pub mouse_joystick_speed: f32,
 }
 
 impl Default for Tuning {
@@ -51,6 +58,7 @@ impl Default for Tuning {
             scroll_step_degrees: SCROLL_STEP.to_degrees(),
             stick_pixels_per_second: STICK_PIXELS_PER_SECOND,
             pad_pixels: PAD_PIXELS,
+            mouse_joystick_speed: MOUSE_JOYSTICK_SPEED,
         }
     }
 }
@@ -74,6 +82,12 @@ impl Tuning {
             20000.0,
         );
         want("pad_pixels", self.pad_pixels, 1.0, 10000.0);
+        want(
+            "mouse_joystick_speed",
+            self.mouse_joystick_speed,
+            0.1,
+            100.0,
+        );
         out
     }
 }
@@ -124,6 +138,8 @@ pub(crate) struct Carry {
     pub travel: [f32; 2],
     /// Scrollwheel rotation since last step.
     pub scroll: [f32; 2],
+    /// Emulated stick per source.
+    pub stick: [(f32, f32); 4],
 }
 
 /// Wheel bindings held: key, direction.
@@ -154,7 +170,7 @@ fn setting<'g>(group: &'g Group, key: &str) -> Option<&'g str> {
         .map(|(_, v)| v.trim())
 }
 
-/// Setting: 1 left, 2 right.
+/// Steam output_trigger: 1 left, 2 right.
 fn side(group: &Group, key: &str, source: &str) -> Side {
     match setting(group, key) {
         Some("0") => Side::None,
@@ -256,6 +272,27 @@ fn click_haptic(
     }
 }
 
+/// Haptic tick per travelled distance.
+fn travel_tick(
+    out: &mut Output,
+    carry: &mut Carry,
+    frame: &Frame<'_>,
+    side: PadSide,
+    distance: f32,
+    group: &Group,
+) {
+    let slot = &mut carry.travel[side as usize];
+    *slot += distance;
+    let intensity = haptic_intensity(group);
+    let tick = frame.tuning.haptic_tick_distance;
+    if *slot >= tick {
+        *slot %= tick;
+        if intensity > 0 {
+            out.haptics.push(Haptic { side, intensity });
+        }
+    }
+}
+
 /// Wrap an angle into -pi..pi.
 fn wrap(angle: f32) -> f32 {
     use std::f32::consts::{PI, TAU};
@@ -333,6 +370,50 @@ fn stick_deadzone((x, y): (f32, f32), deadzone: f32) -> (f32, f32) {
     (x / magnitude * scaled, y / magnitude * scaled)
 }
 
+/// Trackpad deltas move the mouse.
+fn absolute_mouse(
+    out: &mut Output,
+    carry: &mut Carry,
+    frame: &Frame<'_>,
+    source: &str,
+    group: &Group,
+) {
+    let (Some((side, now)), Some((_, before))) =
+        (trackpad(frame.pad, source), trackpad(frame.prev, source))
+    else {
+        return;
+    };
+    if !(now.touched && before.touched) {
+        carry.travel[side as usize] = 0.0;
+        return;
+    }
+    let (dx, dy) = (now.x - before.x, now.y - before.y);
+    let (mx, my) = pointer::pointer_delta(group, frame, (dx, dy));
+    let scale = frame.tuning.pad_pixels * sensitivity(group);
+    // Mouse Y grows downward.
+    out.mouse.0 += mx * scale;
+    out.mouse.1 -= my * scale;
+    travel_tick(out, carry, frame, side, dx.hypot(dy), group);
+}
+
+/// Stick value onto an output stick.
+fn stick_out(out: &mut Output, side: Side, value: (f32, f32)) {
+    match side {
+        Side::Left => merge(&mut out.pad.left_stick, value),
+        Side::Right => merge(&mut out.pad.right_stick, value),
+        Side::None => {}
+    }
+}
+
+/// Stick deflection as mouse speed.
+fn stick_mouse(out: &mut Output, frame: &Frame<'_>, group: &Group, value: (f32, f32)) {
+    let value = stick_deadzone(value, frame.tuning.stick_mouse_deadzone);
+    let (x, y) = pointer::shaped(group, value);
+    let speed = frame.tuning.stick_pixels_per_second * sensitivity(group) * frame.seconds;
+    out.mouse.0 += x * speed;
+    out.mouse.1 -= y * speed;
+}
+
 /// Apply one source's group.
 pub(crate) fn apply(
     out: &mut Output,
@@ -374,10 +455,9 @@ pub(crate) fn apply(
             let Some(value) = source::analog(pad, source_name, group) else {
                 return;
             };
-            match side(group, "output_joystick", source_name) {
-                Side::Left => merge(&mut out.pad.left_stick, value),
-                Side::Right => merge(&mut out.pad.right_stick, value),
-                Side::None => {}
+            match pointer::target(group, source_name, false) {
+                pointer::Target::Pad(side) => stick_out(out, side, value),
+                pointer::Target::Mouse => stick_mouse(out, frame, group, value),
             }
         }
         "trigger" => {
@@ -390,43 +470,19 @@ pub(crate) fn apply(
                 Side::None => {}
             }
         }
-        "absolute_mouse" => {
-            let (Some((side, now)), Some((_, before))) = (
-                trackpad(pad, source_name),
-                trackpad(frame.prev, source_name),
-            ) else {
-                return;
-            };
-            let slot = &mut carry.travel[side as usize];
-            if !(now.touched && before.touched) {
-                *slot = 0.0;
-                return;
-            }
-            let (dx, dy) = (now.x - before.x, now.y - before.y);
-            let scale = frame.tuning.pad_pixels * sensitivity(group);
-            // Mouse Y grows downward.
-            out.mouse.0 += dx * scale;
-            out.mouse.1 -= dy * scale;
-            *slot += dx.hypot(dy);
-            let intensity = haptic_intensity(group);
-            let tick = frame.tuning.haptic_tick_distance;
-            if *slot >= tick {
-                *slot %= tick;
-                if intensity > 0 {
-                    out.haptics.push(Haptic { side, intensity });
-                }
-            }
-        }
+        "absolute_mouse" => absolute_mouse(out, carry, frame, source_name, group),
         "scrollwheel" => scrollwheel(out, carry, frame, source_name, group),
         "joystick_mouse" => {
             let Some(value) = source::analog(pad, source_name, group) else {
                 return;
             };
-            let (x, y) = stick_deadzone(value, frame.tuning.stick_mouse_deadzone);
-            let speed = frame.tuning.stick_pixels_per_second * sensitivity(group) * frame.seconds;
-            out.mouse.0 += x * speed;
-            out.mouse.1 -= y * speed;
+            match pointer::target(group, source_name, true) {
+                pointer::Target::Pad(side) => stick_out(out, side, pointer::shaped(group, value)),
+                pointer::Target::Mouse => stick_mouse(out, frame, group, value),
+            }
         }
+        "mouse_joystick" => pointer::mouse_joystick(out, carry, frame, source_name, group, false),
+        "joystick_camera" => pointer::joystick_camera(out, carry, frame, source_name, group),
         _ => {}
     }
 }

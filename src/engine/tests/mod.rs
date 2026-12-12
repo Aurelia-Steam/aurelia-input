@@ -3,6 +3,7 @@ mod desktop;
 mod digital;
 mod emulate;
 mod handles;
+mod mouse_modes;
 mod sets;
 mod source;
 

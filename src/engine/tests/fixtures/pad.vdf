@@ -43,7 +43,7 @@
 		"mode"		"joystick_move"
 		"settings"
 		{
-			"output_joystick"		"1"
+			"output_joystick"		"0"
 		}
 	}
 	"group"

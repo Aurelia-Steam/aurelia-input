@@ -115,12 +115,21 @@ const SCROLL_INPUTS: &[Named] = &[
     named("scroll_counterclockwise", "Turn counter-clockwise"),
 ];
 
-const STICKISH: &[&str] = &["joystick_move", "joystick_mouse", "dpad", "four_buttons"];
+const STICKISH: &[&str] = &[
+    "joystick_move",
+    "joystick_mouse",
+    "joystick_camera",
+    "mouse_joystick",
+    "dpad",
+    "four_buttons",
+];
 const TRACKPAD: &[&str] = &[
     "absolute_mouse",
     "scrollwheel",
     "joystick_move",
     "joystick_mouse",
+    "joystick_camera",
+    "mouse_joystick",
     "dpad",
     "four_buttons",
 ];
@@ -183,7 +192,17 @@ pub const SOURCES: &[SourceInfo] = &[
     },
 ];
 
-const SIDE_CHOICES: &[(f64, &str)] = &[(1.0, "Left"), (2.0, "Right")];
+/// Steam's output_joystick values.
+const SIDE_CHOICES: &[(f64, &str)] = &[(0.0, "Left"), (1.0, "Right")];
+const STICK_OR_MOUSE: &[(f64, &str)] = &[(0.0, "Left"), (1.0, "Right"), (2.0, "Mouse")];
+const OFF_ON: &[(f64, &str)] = &[(0.0, "Off"), (1.0, "On")];
+const CURVE_CHOICES: &[(f64, &str)] = &[
+    (0.0, "Linear"),
+    (1.0, "Aggressive"),
+    (2.0, "Relaxed"),
+    (3.0, "Wide"),
+    (4.0, "Extra wide"),
+];
 const TRIGGER_CHOICES: &[(f64, &str)] = &[(0.0, "None"), (1.0, "Left"), (2.0, "Right")];
 const HAPTIC_CHOICES: &[(f64, &str)] =
     &[(0.0, "Off"), (1.0, "Low"), (2.0, "Medium"), (3.0, "High")];
@@ -194,6 +213,84 @@ const SENSITIVITY: SettingInfo = SettingInfo {
     min: 1.0,
     max: 1000.0,
     default: Some(100.0),
+    choices: &[],
+};
+const fn output_stick(
+    choices: &'static [(f64, &'static str)],
+    default: Option<f64>,
+) -> SettingInfo {
+    SettingInfo {
+        id: "output_joystick",
+        label: "Output",
+        min: 0.0,
+        max: (choices.len() - 1) as f64,
+        default,
+        choices,
+    }
+}
+const fn toggle(id: &'static str, label: &'static str) -> SettingInfo {
+    SettingInfo {
+        id,
+        label,
+        min: 0.0,
+        max: 1.0,
+        default: Some(0.0),
+        choices: OFF_ON,
+    }
+}
+const fn percent(id: &'static str, label: &'static str) -> SettingInfo {
+    SettingInfo {
+        id,
+        label,
+        min: 0.0,
+        max: 200.0,
+        default: Some(100.0),
+        choices: &[],
+    }
+}
+/// Positive turns output clockwise.
+const ROTATION: SettingInfo = SettingInfo {
+    id: "rotation",
+    label: "Rotation °",
+    min: -180.0,
+    max: 180.0,
+    default: Some(0.0),
+    choices: &[],
+};
+const ACCELERATION: SettingInfo = SettingInfo {
+    id: "acceleration",
+    label: "Acceleration",
+    min: 0.0,
+    max: 3.0,
+    default: Some(0.0),
+    choices: HAPTIC_CHOICES,
+};
+const CURVE: SettingInfo = SettingInfo {
+    id: "curve_exponent",
+    label: "Response curve",
+    min: 0.0,
+    max: 4.0,
+    default: Some(0.0),
+    choices: CURVE_CHOICES,
+};
+const INVERT_X: SettingInfo = toggle("invert_x", "Invert horizontal");
+const INVERT_Y: SettingInfo = toggle("invert_y", "Invert vertical");
+const VERT_SCALE: SettingInfo = percent("sensitivity_vert_scale", "Vertical scale %");
+const HORIZ_SCALE: SettingInfo = percent("sensitivity_horiz_scale", "Horizontal scale %");
+const INNER_DEADZONE: SettingInfo = SettingInfo {
+    id: "deadzone_inner_radius",
+    label: "Inner deadzone",
+    min: 0.0,
+    max: 32767.0,
+    default: Some(0.0),
+    choices: &[],
+};
+const OUTER_DEADZONE: SettingInfo = SettingInfo {
+    id: "deadzone_outer_radius",
+    label: "Outer deadzone",
+    min: 0.0,
+    max: 32767.0,
+    default: Some(32767.0),
     choices: &[],
 };
 const HAPTICS: SettingInfo = SettingInfo {
@@ -230,30 +327,9 @@ pub const MODES: &[ModeInfo] = &[
         label: "Joystick",
         inputs: &[],
         settings: &[
-            SettingInfo {
-                id: "output_joystick",
-                label: "Output stick",
-                min: 1.0,
-                max: 2.0,
-                default: None,
-                choices: SIDE_CHOICES,
-            },
-            SettingInfo {
-                id: "deadzone_inner_radius",
-                label: "Inner deadzone",
-                min: 0.0,
-                max: 32767.0,
-                default: Some(0.0),
-                choices: &[],
-            },
-            SettingInfo {
-                id: "deadzone_outer_radius",
-                label: "Outer deadzone",
-                min: 0.0,
-                max: 32767.0,
-                default: Some(32767.0),
-                choices: &[],
-            },
+            output_stick(STICK_OR_MOUSE, None),
+            INNER_DEADZONE,
+            OUTER_DEADZONE,
         ],
     },
     ModeInfo {
@@ -273,13 +349,64 @@ pub const MODES: &[ModeInfo] = &[
         id: "absolute_mouse",
         label: "Mouse",
         inputs: &[],
-        settings: &[SENSITIVITY, HAPTICS],
+        settings: &[
+            SENSITIVITY,
+            ACCELERATION,
+            ROTATION,
+            INVERT_X,
+            INVERT_Y,
+            VERT_SCALE,
+            HAPTICS,
+        ],
     },
     ModeInfo {
         id: "joystick_mouse",
         label: "Joystick mouse",
         inputs: &[],
-        settings: &[SENSITIVITY],
+        settings: &[
+            output_stick(STICK_OR_MOUSE, Some(2.0)),
+            SENSITIVITY,
+            CURVE,
+            ROTATION,
+            INVERT_X,
+            INVERT_Y,
+            HORIZ_SCALE,
+            VERT_SCALE,
+            INNER_DEADZONE,
+            OUTER_DEADZONE,
+        ],
+    },
+    ModeInfo {
+        id: "mouse_joystick",
+        label: "Mouse joystick",
+        inputs: &[],
+        settings: &[
+            output_stick(SIDE_CHOICES, None),
+            SENSITIVITY,
+            ACCELERATION,
+            ROTATION,
+            INVERT_X,
+            INVERT_Y,
+            VERT_SCALE,
+            HAPTICS,
+        ],
+    },
+    ModeInfo {
+        id: "joystick_camera",
+        label: "Joystick camera",
+        inputs: &[],
+        settings: &[
+            output_stick(STICK_OR_MOUSE, None),
+            SENSITIVITY,
+            CURVE,
+            toggle("joystick_smoothing", "Spring return"),
+            INVERT_X,
+            INVERT_Y,
+            VERT_SCALE,
+            INNER_DEADZONE,
+            OUTER_DEADZONE,
+            HAPTICS,
+        ],
     },
     ModeInfo {
         id: "scrollwheel",
