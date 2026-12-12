@@ -72,6 +72,8 @@ struct Session {
     /// Ends when this process exits.
     pid: Option<u32>,
     started: u64,
+    /// Found by process scan.
+    detected: bool,
 }
 
 impl Session {
@@ -81,6 +83,7 @@ impl Session {
             "layout": resolved,
             "pid": self.pid,
             "started": self.started,
+            "detected": self.detected,
         })
     }
 }
@@ -149,6 +152,8 @@ struct Daemon {
     session: Option<Session>,
     conns: HashMap<ConnId, Conn>,
     probes: Vec<(&'static str, &'static str)>,
+    /// Stopped by hand; don't redetect.
+    dismissed: Option<u32>,
     #[cfg(feature = "tray")]
     tray: Option<crate::tray::Tray>,
     quit: bool,
@@ -183,6 +188,7 @@ pub fn run(options: Options) -> Result<(), String> {
         session: None,
         conns: HashMap::new(),
         probes: schema::input_probes(),
+        dismissed: None,
         #[cfg(feature = "tray")]
         tray: None,
         quit: false,
@@ -223,6 +229,9 @@ impl Daemon {
             }
             std::thread::sleep(FRAME);
         }
+        // Let writers flush the last replies.
+        self.conns.clear();
+        std::thread::sleep(Duration::from_millis(100));
         eprintln!("aurelia-input: quit");
     }
 
@@ -538,6 +547,9 @@ impl Daemon {
         if pid.is_some_and(|p| !process_alive(p)) {
             self.end_session("process exited");
         }
+        if self.session.is_none() {
+            self.detect_game();
+        }
         let seen = self.store.settings_modified();
         if seen != self.settings_seen {
             self.settings_seen = seen;
@@ -555,6 +567,40 @@ impl Daemon {
                 Err(e) => eprintln!("aurelia-input: settings ignored: {e}"),
             }
         }
+    }
+
+    /// Start a session for running games.
+    fn detect_game(&mut self) {
+        let games = self.store.games().unwrap_or_default();
+        if games.is_empty() {
+            return;
+        }
+        let running = crate::process::list();
+        if self.dismissed.is_some_and(|p| !process_alive(p)) {
+            self.dismissed = None;
+        }
+        let Some((game, pid)) = games
+            .keys()
+            .find_map(|g| crate::process::find(g, &running).map(|pid| (g.clone(), pid)))
+            .filter(|(_, pid)| Some(*pid) != self.dismissed)
+        else {
+            return;
+        };
+        eprintln!("aurelia-input: detected {game} (pid {pid})");
+        self.session = Some(Session {
+            game: Some(game),
+            layout: None,
+            pid: Some(pid),
+            started: now_secs(),
+            detected: true,
+        });
+        self.reload_layouts();
+        self.set_mode(Mode::Gamepad);
+        let session = self.session_json();
+        self.emit(
+            "session",
+            json!({ "session": session, "reason": "process detected" }),
+        );
     }
 
     #[cfg(feature = "tray")]
@@ -655,6 +701,16 @@ impl Daemon {
             }
             "layouts.import_steam" => self.import_steam(p),
             "games.list" => Ok(json!(self.store.games().map_err(RpcError::failed)?)),
+            "processes.list" => {
+                let All { all } = rpc::params(p)?;
+                let list = crate::process::distinct(crate::process::list());
+                let list: Vec<_> = list
+                    .into_iter()
+                    .filter(|p| all || p.likely_game || p.steam_app.is_some())
+                    .collect();
+                Ok(json!(list))
+            }
+            "presets.list" => Ok(json!(crate::templates::list())),
             "games.set" => {
                 let GameSet { game, layout } = rpc::params(p)?;
                 self.store
@@ -679,6 +735,7 @@ impl Daemon {
                     layout: start.layout,
                     pid: start.pid,
                     started: now_secs(),
+                    detected: false,
                 });
                 self.reload_layouts();
                 self.set_mode(start.mode.unwrap_or(Mode::Gamepad));
@@ -688,6 +745,11 @@ impl Daemon {
             }
             "session.stop" => {
                 let had = self.session.is_some();
+                self.dismissed = self
+                    .session
+                    .as_ref()
+                    .filter(|s| s.detected)
+                    .and_then(|s| s.pid);
                 self.end_session("stopped");
                 Ok(json!({ "stopped": had }))
             }
@@ -870,6 +932,12 @@ struct Pulse {
 #[derive(Deserialize)]
 struct Topics {
     topics: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct All {
+    #[serde(default)]
+    all: bool,
 }
 
 #[derive(Deserialize)]

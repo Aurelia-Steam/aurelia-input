@@ -117,7 +117,20 @@ Saving a layout under a built-in id (other than `passthrough`) overrides it. Del
 
 ### Games and sessions
 
-A **game id** is any string the launcher chooses. Keep it stable and namespaced, for example `heroic:legendary:Quail`, `heroic:gog:1207658924` or `steam:1942280`.
+A **game id** is a string the launcher chooses. Keep it stable and namespaced. Two kinds are special because the daemon can recognise them in running processes:
+
+| Id | Recognised by |
+|---|---|
+| `steam:<appid>` | the process environment (`SteamAppId`, `STEAM_COMPAT_APP_ID`, `SteamGameId`, which Steam and Proton set) |
+| `exe:<name>` | the lowercased executable name, including Wine paths like `C:\…\Game.exe` |
+
+Any other id, such as `heroic:legendary:Quail`, only applies through `session.start`.
+
+**Three ways to start a session:**
+
+1. **Detected.** When no session is running, the daemon checks running processes once a second against the `steam:` and `exe:` games in `games.json`, and starts a session for the first match. It ends when that process exits. Stopping such a session by hand keeps it from being detected again until the process ends.
+2. **Wrapper.** `aurelia-input launch [--steam APPID | --game ID] [--layout ID] -- CMD…` runs the game, starts a session with its pid and stops it when the game exits. Without flags it takes the app id from Steam's environment, so `aurelia-input launch -- %command%` works as a Steam launch option or a Heroic wrapper. The game still starts if the daemon isn't running.
+3. **API.** Call `session.start` with the game id and pid, as described below.
 
 - `games.set` assigns a layout to a game; the assignment is stored in `games.json`.
 - `session.start` tells the daemon a game is running. The gamepad layout is then picked in this order:
@@ -167,6 +180,8 @@ Params are a JSON object; `{}` or omitted when none are needed.
 | `layouts.import_steam` | `{id, path? \| text?, set?, name?}` | `{id, check, warnings}` |
 | `games.list` | — | `{gameId: layoutId}` |
 | `games.set` | `{game, layout}`; a `null` layout clears it | `{game, layout}` |
+| `processes.list` | `{all?}` | `[{pid, name, command, steam_app, game, likely_game}]`, one row per game id; without `all`, only likely games and Steam apps |
+| `presets.list` | — | Steam's stock templates: `[{path, family, label, id}]`, ready for `layouts.import_steam {id, path}` |
 | `session.start` | `{game?, layout?, pid?, mode?}` | session |
 | `session.stop` | — | `{stopped: bool}` |
 | `session.get` | — | session or `null` |
@@ -181,7 +196,7 @@ Params are a JSON object; `{}` or omitted when none are needed.
 | `input.capture` | `{enabled}` | `{capture}` |
 | `daemon.quit` | — | `{quitting: true}` |
 
-A session object looks like `{game, layout, pid, started}`, where `layout` is the resolved id and `started` is in Unix seconds.
+A session object looks like `{game, layout, pid, started, detected}`, where `layout` is the resolved id, `started` is in Unix seconds and `detected` is true when the process scan started it.
 
 ### Settings
 
@@ -230,7 +245,7 @@ Subscribed events arrive as `{"jsonrpc":"2.0","method":"event","params":{"topic"
 |---|---|
 | `mode` | `{mode}` |
 | `controllers` | `{controllers: [..]}` when one connects or leaves |
-| `session` | `{session}`; `null` plus a `reason` when it ends (`stopped`, `process exited`) |
+| `session` | `{session}`, with `reason: "process detected"` for detected games; `null` plus a `reason` when it ends (`stopped`, `process exited`) |
 | `layouts` | `{id, change: "saved" \| "deleted"}` |
 | `settings` | `{settings}` |
 | `input` | `{controller, source, input, alias, pressed}`; `alias` is `null` or the same press's name in another mode |

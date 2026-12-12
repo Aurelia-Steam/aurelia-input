@@ -13,6 +13,9 @@ Usage:
   aurelia-input [run] [--no-tray]   start the daemon
   aurelia-input call METHOD [JSON]  call an API method
   aurelia-input watch [TOPIC...]    print events (default: all)
+  aurelia-input launch [--steam APPID | --game ID] [--layout ID] -- CMD...
+                                    run a game with its layout;
+                                    Steam: launch -- %command%
   aurelia-input --version | --help
 
 API: JSON-RPC 2.0 over $XDG_RUNTIME_DIR/aurelia-input.sock
@@ -25,6 +28,7 @@ fn main() -> ExitCode {
         [] | ["run", ..] | ["--no-tray"] => run(&words),
         ["call", method, rest @ ..] => call(method, rest),
         ["watch", topics @ ..] => watch(topics),
+        ["launch", rest @ ..] => launch(rest),
         ["--version" | "-V"] => {
             println!("aurelia-input {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -65,6 +69,72 @@ fn call(method: &str, rest: &[&str]) -> Result<(), String> {
     let text = serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?;
     println!("{text}");
     Ok(())
+}
+
+/// Game id: flags, else Steam env.
+fn launch_game(flags: &[&str]) -> Result<(Option<String>, Option<String>), String> {
+    let mut game = None;
+    let mut layout = None;
+    let mut it = flags.iter();
+    while let Some(flag) = it.next() {
+        let mut value = || {
+            it.next()
+                .map(|v| v.to_string())
+                .ok_or(format!("{flag} needs a value"))
+        };
+        match *flag {
+            "--steam" => game = Some(format!("steam:{}", value()?)),
+            "--game" => game = Some(value()?),
+            "--layout" => layout = Some(value()?),
+            other => return Err(format!("unknown launch flag {other}")),
+        }
+    }
+    if game.is_none() {
+        // Steam launch options set these.
+        let env = ["SteamAppId", "STEAM_COMPAT_APP_ID", "SteamGameId"];
+        game = env
+            .iter()
+            .filter_map(|k| std::env::var(k).ok())
+            .find(|v| v.parse::<u32>().is_ok_and(|n| n != 0))
+            .map(|id| format!("steam:{id}"));
+    }
+    Ok((game, layout))
+}
+
+fn launch(rest: &[&str]) -> Result<(), String> {
+    let split = rest
+        .iter()
+        .position(|a| *a == "--")
+        .ok_or("launch needs -- before the command")?;
+    let (game, layout) = launch_game(&rest[..split])?;
+    let command = &rest[split + 1..];
+    let (program, args) = command.split_first().ok_or("launch needs a command")?;
+    let mut child = std::process::Command::new(program)
+        .args(args)
+        .spawn()
+        .map_err(|e| format!("{program}: {e}"))?;
+    let session = json!({ "game": game, "layout": layout, "pid": child.id() });
+    // Game runs even without daemon.
+    let mut client = match connect().and_then(|mut c| {
+        c.call("session.start", session)
+            .map_err(|e| e.to_string())?;
+        Ok(c)
+    }) {
+        Ok(c) => Some(c),
+        Err(e) => {
+            eprintln!("aurelia-input: no session: {e}");
+            None
+        }
+    };
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if let Some(c) = client.as_mut() {
+        let _ = c.call("session.stop", json!({}));
+    }
+    if status.success() {
+        Ok(())
+    } else {
+        std::process::exit(status.code().unwrap_or(1));
+    }
 }
 
 fn watch(topics: &[&str]) -> Result<(), String> {

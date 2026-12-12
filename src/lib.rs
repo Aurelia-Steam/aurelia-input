@@ -16,10 +16,12 @@ pub mod manifest;
 pub mod mode;
 pub mod output;
 pub mod pad;
+pub mod process;
 pub mod rpc;
 pub mod schema;
 pub mod settings;
 pub mod store;
+pub mod templates;
 #[cfg(all(feature = "tray", target_os = "linux"))]
 pub mod tray;
 
