@@ -64,7 +64,7 @@ pub fn roots() -> Vec<PathBuf> {
     out
 }
 
-/// Is this path inside a Steam root?
+/// Inside a Steam root?
 pub fn is_steam_file(path: &Path) -> bool {
     let Ok(path) = path.canonicalize() else {
         return false;
