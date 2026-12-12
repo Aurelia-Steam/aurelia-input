@@ -259,7 +259,7 @@ pub const MODES: &[ModeInfo] = &[
     ModeInfo {
         id: "trigger",
         label: "Trigger",
-        inputs: &[],
+        inputs: &[named("edge", "Full pull")],
         settings: &[SettingInfo {
             id: "output_trigger",
             label: "Output trigger",

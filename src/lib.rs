@@ -1,8 +1,12 @@
 //! Open Steam Input for Aurelia.
 
 pub mod binding;
+#[cfg(unix)]
+pub mod client;
 pub mod config;
 pub mod configset;
+#[cfg(all(feature = "daemon", target_os = "linux"))]
+pub mod daemon;
 pub mod device;
 pub mod engine;
 mod error;
@@ -12,8 +16,10 @@ pub mod manifest;
 pub mod mode;
 pub mod output;
 pub mod pad;
+pub mod rpc;
 pub mod schema;
 pub mod settings;
+pub mod store;
 #[cfg(all(feature = "tray", target_os = "linux"))]
 pub mod tray;
 

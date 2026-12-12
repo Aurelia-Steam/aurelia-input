@@ -37,6 +37,7 @@ pub struct Settings {
     /// Trackpad click pulse length.
     pub click_pulse_micros: u16,
     /// Hold ≡ this long to switch.
+    #[serde(serialize_with = "short_f32")]
     pub mode_hold_seconds: f32,
     pub popup: Popup,
     /// Mode after daemon start.
@@ -93,6 +94,11 @@ impl Settings {
             Err(problems.join("; "))
         }
     }
+}
+
+/// f32 as its shortest decimal.
+pub fn short_f32<S: serde::Serializer>(value: &f32, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_f64(value.to_string().parse().unwrap_or(f64::from(*value)))
 }
 
 /// Deep merge; null removes keys.

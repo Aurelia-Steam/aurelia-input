@@ -27,14 +27,19 @@ pub const CLICK_HAPTIC_INTENSITY: u8 = 4;
 #[serde(default)]
 pub struct Tuning {
     /// Stick mouse ignores this deflection.
+    #[serde(serialize_with = "crate::settings::short_f32")]
     pub stick_mouse_deadzone: f32,
     /// Trackpad travel per haptic tick.
+    #[serde(serialize_with = "crate::settings::short_f32")]
     pub haptic_tick_distance: f32,
     /// Scrollwheel step, degrees.
+    #[serde(serialize_with = "crate::settings::short_f32")]
     pub scroll_step_degrees: f32,
     /// Stick mouse speed, pixels per second.
+    #[serde(serialize_with = "crate::settings::short_f32")]
     pub stick_pixels_per_second: f32,
     /// Trackpad pixels per unit swipe.
+    #[serde(serialize_with = "crate::settings::short_f32")]
     pub pad_pixels: f32,
 }
 

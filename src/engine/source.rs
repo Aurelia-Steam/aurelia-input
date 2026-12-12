@@ -86,8 +86,9 @@ pub(crate) fn pressed(pad: &PadState, source: &str, input: &str) -> bool {
         ("right_joystick", "click") => pad.pressed(Button::RightStick),
         ("left_trackpad", "click") => pad.pressed(Button::LeftPadClick),
         ("right_trackpad", "click") => pad.pressed(Button::RightPadClick),
-        ("left_trigger", "click") => pad.left_trigger >= TRIGGER_CLICK,
-        ("right_trigger", "click") => pad.right_trigger >= TRIGGER_CLICK,
+        // Steam's edge: full pull.
+        ("left_trigger", "click" | "edge") => pad.left_trigger >= TRIGGER_CLICK,
+        ("right_trigger", "click" | "edge") => pad.right_trigger >= TRIGGER_CLICK,
         ("switch", name) => switch_button(name).is_some_and(|b| pad.pressed(b)),
         _ => false,
     }

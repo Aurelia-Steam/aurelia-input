@@ -1,0 +1,890 @@
+//! Background service launchers talk to.
+//!
+//! Owns controllers, virtual devices, layouts.
+//! API: JSON-RPC over a Unix socket.
+
+mod server;
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::config::ControllerConfig;
+use crate::device::{Change, ControllerInfo, Controllers};
+use crate::engine::{Engine, Output, PadSide, input_pressed};
+use crate::layout::Layout;
+use crate::mode::{Mode, ModeSwitch};
+use crate::output::{VirtualDesktop, VirtualPad, is_virtual};
+use crate::pad::PadState;
+use crate::rpc::{self, PROTOCOL, Request, RpcError, code};
+use crate::schema::{self, SCHEMA_VERSION};
+use crate::settings::{DESKTOP_LAYOUT, Settings};
+use crate::store::{PASSTHROUGH, Store};
+use server::{ConnId, Incoming};
+
+/// Input loop period.
+const FRAME: Duration = Duration::from_millis(8);
+/// Housekeeping period: pids, settings file.
+const HOUSEKEEPING: Duration = Duration::from_secs(1);
+/// State events at most this often.
+const STATE_PERIOD: Duration = Duration::from_millis(33);
+
+/// Event topics clients can subscribe.
+pub const TOPICS: &[&str] = &[
+    "mode",
+    "controllers",
+    "session",
+    "layouts",
+    "settings",
+    "input",
+    "state",
+];
+
+/// How to start the daemon.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// None: Store::default_root.
+    pub store_root: Option<PathBuf>,
+    /// None: rpc::socket_path.
+    pub socket: Option<PathBuf>,
+    /// Show the tray icon.
+    pub tray: bool,
+}
+
+/// One client connection.
+struct Conn {
+    out: Sender<String>,
+    topics: BTreeSet<String>,
+    /// Holds outputs while binding.
+    capture: bool,
+}
+
+/// A launcher's running game.
+#[derive(Debug, Clone)]
+struct Session {
+    game: Option<String>,
+    /// Explicit layout, beats games.json.
+    layout: Option<String>,
+    /// Ends when this process exits.
+    pid: Option<u32>,
+    started: u64,
+}
+
+impl Session {
+    fn json(&self, resolved: &str) -> Value {
+        json!({
+            "game": self.game,
+            "layout": resolved,
+            "pid": self.pid,
+            "started": self.started,
+        })
+    }
+}
+
+/// Engines for one controller.
+struct Slot {
+    desktop: Engine,
+    gamepad: Option<Engine>,
+    /// Inputs held last frame.
+    held: BTreeSet<(&'static str, &'static str)>,
+    last_state: Option<Instant>,
+}
+
+struct Devices {
+    pad: VirtualPad,
+    desktop: VirtualDesktop,
+}
+
+/// Every source and input pair.
+fn input_probes() -> Vec<(&'static str, &'static str)> {
+    let mut out = BTreeSet::new();
+    for source in schema::SOURCES {
+        for mode in source.modes.iter().filter_map(|m| schema::mode(m)) {
+            for input in mode.inputs.iter().chain(source.extra_inputs) {
+                out.insert((source.id, input.id));
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn controller_json(c: &ControllerInfo) -> Value {
+    json!({
+        "id": c.id,
+        "name": c.name,
+        "vendor": c.vendor,
+        "product": c.product,
+        "path": c.path,
+        "touchpads": c.touchpads,
+        "motion": c.motion,
+    })
+}
+
+fn pad_json(pad: &PadState) -> Value {
+    json!({
+        "buttons": pad.held(),
+        "left_stick": pad.left_stick,
+        "right_stick": pad.right_stick,
+        "left_trigger": pad.left_trigger,
+        "right_trigger": pad.right_trigger,
+        "left_pad": pad.left_pad,
+        "right_pad": pad.right_pad,
+        "motion": pad.motion,
+    })
+}
+
+fn process_alive(pid: u32) -> bool {
+    std::path::Path::new(&format!("/proc/{pid}")).exists()
+}
+
+struct Daemon {
+    store: Store,
+    settings: Settings,
+    settings_seen: Option<SystemTime>,
+    pads: Controllers,
+    devices: Option<Devices>,
+    switch: ModeSwitch,
+    desktop_id: String,
+    desktop_config: ControllerConfig,
+    gamepad_id: String,
+    gamepad_config: Option<ControllerConfig>,
+    slots: HashMap<u32, Slot>,
+    session: Option<Session>,
+    conns: HashMap<ConnId, Conn>,
+    probes: Vec<(&'static str, &'static str)>,
+    #[cfg(feature = "tray")]
+    tray: Option<crate::tray::Tray>,
+    quit: bool,
+}
+
+/// Run until quit; blocks.
+pub fn run(options: Options) -> Result<(), String> {
+    let store = Store::new(options.store_root.unwrap_or_else(Store::default_root));
+    let settings = store.settings()?;
+    let socket = options.socket.unwrap_or_else(rpc::socket_path);
+    let (_socket_file, incoming) = server::listen(&socket)?;
+    let pads = Controllers::init()?;
+    let devices = match VirtualPad::create().and_then(|pad| Ok((pad, VirtualDesktop::create()?))) {
+        Ok((pad, desktop)) => Some(Devices { pad, desktop }),
+        Err(e) => {
+            eprintln!("aurelia-input: virtual devices unavailable: {e}");
+            None
+        }
+    };
+    let mut daemon = Daemon {
+        settings_seen: store.settings_modified(),
+        store,
+        switch: ModeSwitch::new(settings.start_mode),
+        settings,
+        pads,
+        devices,
+        desktop_id: String::new(),
+        desktop_config: ControllerConfig::default(),
+        gamepad_id: PASSTHROUGH.into(),
+        gamepad_config: None,
+        slots: HashMap::new(),
+        session: None,
+        conns: HashMap::new(),
+        probes: input_probes(),
+        #[cfg(feature = "tray")]
+        tray: None,
+        quit: false,
+    };
+    #[cfg(feature = "tray")]
+    if options.tray {
+        match crate::tray::Tray::spawn(daemon.switch.mode()) {
+            Ok(tray) => daemon.tray = Some(tray),
+            Err(e) => eprintln!("aurelia-input: {e}"),
+        }
+    }
+    #[cfg(not(feature = "tray"))]
+    let _ = options.tray;
+    daemon.apply_settings();
+    daemon.reload_layouts();
+    daemon.announce_mode();
+    eprintln!("aurelia-input: listening on {}", socket.display());
+    daemon.run(incoming);
+    Ok(())
+}
+
+impl Daemon {
+    fn run(&mut self, incoming: Receiver<Incoming>) {
+        let mut tick = Instant::now();
+        let mut chores = Instant::now();
+        while !self.quit {
+            for message in incoming.try_iter() {
+                self.incoming(message);
+            }
+            self.tray_requests();
+            let now = Instant::now();
+            let seconds = now.duration_since(tick).as_secs_f32();
+            tick = now;
+            self.frame(seconds);
+            if now.duration_since(chores) >= HOUSEKEEPING {
+                chores = now;
+                self.housekeeping();
+            }
+            std::thread::sleep(FRAME);
+        }
+        eprintln!("aurelia-input: quit");
+    }
+
+    fn incoming(&mut self, message: Incoming) {
+        match message {
+            Incoming::Opened { conn, out } => {
+                self.conns.insert(
+                    conn,
+                    Conn {
+                        out,
+                        topics: BTreeSet::new(),
+                        capture: false,
+                    },
+                );
+            }
+            Incoming::Closed { conn } => {
+                self.conns.remove(&conn);
+            }
+            Incoming::Call { conn, request } => {
+                let reply = self.call(conn, &request);
+                let Some(id) = &request.id else { return };
+                let line = match reply {
+                    Ok(value) => rpc::result(id, &value),
+                    Err(e) => rpc::error(id, &e),
+                };
+                if let Some(c) = self.conns.get(&conn) {
+                    let _ = c.out.send(line);
+                }
+            }
+        }
+    }
+
+    fn emit(&self, topic: &str, params: Value) {
+        let mut line = None;
+        for conn in self.conns.values().filter(|c| c.topics.contains(topic)) {
+            let text = line.get_or_insert_with(|| rpc::event(topic, params.clone()));
+            let _ = conn.out.send(text.clone());
+        }
+    }
+
+    fn wants(&self, topic: &str) -> bool {
+        self.conns.values().any(|c| c.topics.contains(topic))
+    }
+
+    fn capturing(&self) -> bool {
+        self.conns.values().any(|c| c.capture)
+    }
+
+    fn real_ids(&self) -> Vec<u32> {
+        self.pads
+            .list()
+            .filter(|c| !is_virtual(c.vendor, c.product, c.version))
+            .map(|c| c.id)
+            .collect()
+    }
+
+    fn controllers_json(&self) -> Value {
+        self.pads
+            .list()
+            .filter(|c| !is_virtual(c.vendor, c.product, c.version))
+            .map(controller_json)
+            .collect()
+    }
+
+    /// One input frame for every controller.
+    fn frame(&mut self, seconds: f32) {
+        let mut changed = false;
+        for change in self.pads.update() {
+            match change {
+                Change::Added(c) if is_virtual(c.vendor, c.product, c.version) => {}
+                Change::Added(c) => {
+                    eprintln!("aurelia-input: + {} ({})", c.name, c.path);
+                    let slot = self.new_slot();
+                    self.slots.insert(c.id, slot);
+                    changed = true;
+                }
+                Change::Removed(id) => {
+                    changed |= self.slots.remove(&id).is_some();
+                }
+            }
+        }
+        if changed {
+            self.emit(
+                "controllers",
+                json!({ "controllers": self.controllers_json() }),
+            );
+            self.tray_controllers();
+        }
+        let capture = self.capturing();
+        for id in self.real_ids() {
+            let Some(raw) = self.pads.state(id) else {
+                continue;
+            };
+            self.input_events(id, &raw);
+            let (pad, switched) = self.switch.update(&raw, seconds);
+            if let Some(mode) = switched {
+                self.mode_changed(mode);
+            }
+            let mode = self.switch.mode();
+            let Some(slot) = self.slots.get_mut(&id) else {
+                continue;
+            };
+            let engine = match mode {
+                Mode::Desktop => Some(&mut slot.desktop),
+                Mode::Gamepad => slot.gamepad.as_mut(),
+            };
+            let out = match engine {
+                Some(engine) => {
+                    engine.set_frame_seconds(seconds);
+                    engine.update(&pad);
+                    for &h in &engine.output().haptics {
+                        self.pads.haptic(id, h);
+                    }
+                    engine.output().clone()
+                }
+                None => Output {
+                    pad,
+                    ..Output::default()
+                },
+            };
+            // Binding UI holds outputs neutral.
+            let out = if capture { Output::default() } else { out };
+            self.send(&out);
+        }
+    }
+
+    fn send(&mut self, out: &Output) {
+        let Some(devices) = self.devices.as_mut() else {
+            return;
+        };
+        if let Err(e) = devices.pad.send(&out.pad) {
+            eprintln!("aurelia-input: virtual pad: {e}");
+        }
+        if let Err(e) = devices.desktop.send(out) {
+            eprintln!("aurelia-input: virtual desktop: {e}");
+        }
+        if let Ok(Some(r)) = devices.pad.poll_rumble() {
+            for id in self.real_ids() {
+                self.pads.rumble(id, r.low, r.high, r.ms);
+            }
+        }
+    }
+
+    /// Input edges and throttled state.
+    fn input_events(&mut self, id: u32, raw: &PadState) {
+        let wants_input = self.wants("input");
+        let wants_state = self.wants("state");
+        if !wants_input && !wants_state {
+            return;
+        }
+        let probes = &self.probes;
+        let Some(slot) = self.slots.get_mut(&id) else {
+            return;
+        };
+        let mut events = Vec::new();
+        if wants_input {
+            let held: BTreeSet<_> = probes
+                .iter()
+                .copied()
+                .filter(|(s, i)| input_pressed(raw, s, i))
+                .collect();
+            for &(source, input) in held.symmetric_difference(&slot.held) {
+                let pressed = held.contains(&(source, input));
+                events.push((
+                    "input",
+                    json!({
+                        "controller": id,
+                        "source": source,
+                        "input": input,
+                        "pressed": pressed,
+                    }),
+                ));
+            }
+            slot.held = held;
+        }
+        let due = slot.last_state.is_none_or(|t| t.elapsed() >= STATE_PERIOD);
+        if wants_state && due {
+            slot.last_state = Some(Instant::now());
+            events.push(("state", json!({ "controller": id, "pad": pad_json(raw) })));
+        }
+        for (topic, params) in events {
+            self.emit(topic, params);
+        }
+    }
+
+    fn new_slot(&self) -> Slot {
+        let tuned = |config: &ControllerConfig| {
+            let mut engine = Engine::new(config.clone());
+            engine.set_tuning(self.settings.tuning);
+            engine
+        };
+        Slot {
+            desktop: tuned(&self.desktop_config),
+            gamepad: self.gamepad_config.as_ref().map(tuned),
+            held: BTreeSet::new(),
+            last_state: None,
+        }
+    }
+
+    /// Session, then games, then settings.
+    fn resolve_gamepad(&self) -> String {
+        let session = self.session.as_ref();
+        let games = || self.store.games().unwrap_or_default();
+        let wanted = session
+            .and_then(|s| s.layout.clone())
+            .or_else(|| {
+                session
+                    .and_then(|s| s.game.as_ref())
+                    .and_then(|g| games().remove(g))
+            })
+            .or_else(|| self.settings.gamepad_layout.clone())
+            .unwrap_or_else(|| PASSTHROUGH.into());
+        if self.store.exists(&wanted) {
+            wanted
+        } else {
+            eprintln!("aurelia-input: layout {wanted} missing, passthrough");
+            PASSTHROUGH.into()
+        }
+    }
+
+    /// Rebuild engines from current layouts.
+    fn reload_layouts(&mut self) {
+        let desktop = match self.store.layout(&self.settings.desktop_layout) {
+            Ok(layout) => (self.settings.desktop_layout.clone(), layout),
+            Err(e) => {
+                eprintln!("aurelia-input: {e}, using builtin desktop");
+                let layout = crate::store::builtin(DESKTOP_LAYOUT).unwrap_or_default();
+                (DESKTOP_LAYOUT.to_string(), layout)
+            }
+        };
+        self.desktop_id = desktop.0;
+        self.desktop_config = desktop.1.to_config();
+        self.gamepad_id = self.resolve_gamepad();
+        self.gamepad_config = self
+            .store
+            .layout(&self.gamepad_id)
+            .ok()
+            .map(|l| l.to_config());
+        let ids: Vec<u32> = self.slots.keys().copied().collect();
+        for id in ids {
+            let slot = self.new_slot();
+            self.slots.insert(id, slot);
+        }
+        self.tray_detail();
+    }
+
+    fn apply_settings(&mut self) {
+        let s = &self.settings;
+        self.switch.set_hold_seconds(s.mode_hold_seconds);
+        self.pads.set_chime(s.chime);
+        self.pads.set_click_micros(s.click_pulse_micros);
+        #[cfg(feature = "tray")]
+        if let Some(tray) = self.tray.as_mut() {
+            tray.set_popup(s.popup);
+        }
+        for slot in self.slots.values_mut() {
+            slot.desktop.set_tuning(s.tuning);
+            if let Some(g) = slot.gamepad.as_mut() {
+                g.set_tuning(s.tuning);
+            }
+        }
+    }
+
+    fn set_settings(&mut self, next: Settings) -> Result<(), RpcError> {
+        self.store.save_settings(&next).map_err(RpcError::failed)?;
+        self.settings_seen = self.store.settings_modified();
+        self.settings = next;
+        self.apply_settings();
+        self.reload_layouts();
+        self.emit("settings", json!({ "settings": self.settings }));
+        Ok(())
+    }
+
+    fn mode_changed(&mut self, mode: Mode) {
+        for id in self.real_ids() {
+            self.pads.mode_chime(id, mode);
+        }
+        self.announce_mode();
+    }
+
+    fn announce_mode(&mut self) {
+        let mode = self.switch.mode();
+        #[cfg(feature = "tray")]
+        if let Some(tray) = &self.tray {
+            tray.set_mode(mode);
+        }
+        self.emit("mode", json!({ "mode": mode }));
+    }
+
+    fn set_mode(&mut self, mode: Mode) {
+        if self.switch.mode() != mode {
+            self.switch.set_mode(mode);
+            self.mode_changed(mode);
+        }
+    }
+
+    fn session_json(&self) -> Value {
+        self.session
+            .as_ref()
+            .map_or(Value::Null, |s| s.json(&self.gamepad_id))
+    }
+
+    fn end_session(&mut self, reason: &str) {
+        if self.session.take().is_some() {
+            self.reload_layouts();
+            self.emit("session", json!({ "session": null, "reason": reason }));
+        }
+    }
+
+    fn housekeeping(&mut self) {
+        let pid = self.session.as_ref().and_then(|s| s.pid);
+        if pid.is_some_and(|p| !process_alive(p)) {
+            self.end_session("process exited");
+        }
+        let seen = self.store.settings_modified();
+        if seen != self.settings_seen {
+            self.settings_seen = seen;
+            match self.store.settings() {
+                Ok(s) if s.problems().is_empty() => {
+                    self.settings = s;
+                    self.apply_settings();
+                    self.reload_layouts();
+                    self.emit("settings", json!({ "settings": self.settings }));
+                }
+                Ok(s) => eprintln!(
+                    "aurelia-input: settings ignored: {}",
+                    s.problems().join("; ")
+                ),
+                Err(e) => eprintln!("aurelia-input: settings ignored: {e}"),
+            }
+        }
+    }
+
+    #[cfg(feature = "tray")]
+    fn tray_requests(&mut self) {
+        use crate::tray::Request as TrayRequest;
+        let Some(tray) = &self.tray else { return };
+        for request in tray.requests() {
+            match request {
+                TrayRequest::SetMode(mode) => self.set_mode(mode),
+                TrayRequest::Quit => self.quit = true,
+            }
+        }
+    }
+
+    #[cfg(not(feature = "tray"))]
+    fn tray_requests(&mut self) {}
+
+    fn tray_controllers(&mut self) {
+        #[cfg(feature = "tray")]
+        {
+            let names: Vec<String> = self
+                .pads
+                .list()
+                .filter(|c| !is_virtual(c.vendor, c.product, c.version))
+                .map(|c| c.name.clone())
+                .collect();
+            if let Some(tray) = self.tray.as_mut() {
+                tray.set_controllers(names);
+            }
+        }
+    }
+
+    fn tray_detail(&self) {
+        #[cfg(feature = "tray")]
+        if let Some(tray) = &self.tray {
+            let name = |id: &str| {
+                self.store
+                    .layout(id)
+                    .map_or_else(|_| "Passthrough".to_string(), |l| l.name)
+            };
+            let mut line = format!("Gamepad layout: {}", name(&self.gamepad_id));
+            if let Some(game) = self.session.as_ref().and_then(|s| s.game.as_ref()) {
+                line += &format!(" ({game})");
+            }
+            tray.set_detail(Some(line));
+        }
+    }
+
+    fn status(&self) -> Value {
+        json!({
+            "mode": self.switch.mode(),
+            "desktop_layout": self.desktop_id,
+            "gamepad_layout": self.gamepad_id,
+            "session": self.session_json(),
+            "controllers": self.controllers_json(),
+            "capture": self.capturing(),
+            "virtual_devices": self.devices.is_some(),
+            "store": self.store.root(),
+        })
+    }
+
+    /// Dispatch one method call.
+    fn call(&mut self, conn: ConnId, request: &Request) -> Result<Value, RpcError> {
+        let p = &request.params;
+        match request.method.as_str() {
+            "hello" => Ok(json!({
+                "name": "aurelia-input",
+                "version": env!("CARGO_PKG_VERSION"),
+                "protocol": PROTOCOL,
+                "schema": SCHEMA_VERSION,
+                "topics": TOPICS,
+            })),
+            "status" => Ok(self.status()),
+            "schema.get" => Ok(json!(schema::schema())),
+            "controllers.list" => Ok(self.controllers_json()),
+            "layouts.list" => Ok(json!(self.store.layouts())),
+            "layouts.get" => {
+                let Id { id } = rpc::params(p)?;
+                let layout = self.store.layout(&id).map_err(RpcError::not_found)?;
+                Ok(json!(layout))
+            }
+            "layouts.check" => {
+                let LayoutParam { layout } = rpc::params(p)?;
+                Ok(json!(schema::check(&layout)))
+            }
+            "layouts.put" => {
+                let Put { id, layout } = rpc::params(p)?;
+                self.put_layout(&id, &layout)
+            }
+            "layouts.delete" => {
+                let Id { id } = rpc::params(p)?;
+                let removed = self.store.delete_layout(&id).map_err(RpcError::params)?;
+                if removed {
+                    self.reload_layouts();
+                    self.emit("layouts", json!({ "id": id, "change": "deleted" }));
+                }
+                Ok(json!({ "deleted": removed }))
+            }
+            "layouts.import_steam" => self.import_steam(p),
+            "games.list" => Ok(json!(self.store.games().map_err(RpcError::failed)?)),
+            "games.set" => {
+                let GameSet { game, layout } = rpc::params(p)?;
+                self.store
+                    .set_game(&game, layout.as_deref())
+                    .map_err(RpcError::params)?;
+                let current = self.session.as_ref().and_then(|s| s.game.as_ref());
+                if current == Some(&game) {
+                    self.reload_layouts();
+                }
+                Ok(json!({ "game": game, "layout": layout }))
+            }
+            "session.get" => Ok(self.session_json()),
+            "session.start" => {
+                let start: SessionStart = rpc::params(p)?;
+                if let Some(id) = &start.layout
+                    && !self.store.exists(id)
+                {
+                    return Err(RpcError::not_found(format!("no layout {id}")));
+                }
+                self.session = Some(Session {
+                    game: start.game,
+                    layout: start.layout,
+                    pid: start.pid,
+                    started: now_secs(),
+                });
+                self.reload_layouts();
+                self.set_mode(start.mode.unwrap_or(Mode::Gamepad));
+                let session = self.session_json();
+                self.emit("session", json!({ "session": session }));
+                Ok(session)
+            }
+            "session.stop" => {
+                let had = self.session.is_some();
+                self.end_session("stopped");
+                Ok(json!({ "stopped": had }))
+            }
+            "mode.get" => Ok(json!({ "mode": self.switch.mode() })),
+            "mode.set" => {
+                let ModeParam { mode } = rpc::params(p)?;
+                self.set_mode(mode);
+                Ok(json!({ "mode": mode }))
+            }
+            "settings.get" => Ok(json!(self.settings)),
+            "settings.set" => {
+                let next = self.settings.merged(p).map_err(RpcError::params)?;
+                self.set_settings(next)?;
+                Ok(json!(self.settings))
+            }
+            "settings.reset" => {
+                self.set_settings(Settings::default())?;
+                Ok(json!(self.settings))
+            }
+            "haptics.chime" => {
+                let ModeOpt { mode } = rpc::params(p)?;
+                let mode = mode.unwrap_or(self.switch.mode());
+                let played = self
+                    .real_ids()
+                    .into_iter()
+                    .filter(|&id| self.pads.mode_chime(id, mode))
+                    .count();
+                Ok(json!({ "played": played }))
+            }
+            "haptics.pulse" => {
+                let Pulse { side, micros } = rpc::params(p)?;
+                let side = match side.as_str() {
+                    "left" => PadSide::Left,
+                    "right" => PadSide::Right,
+                    other => return Err(RpcError::params(format!("side {other}"))),
+                };
+                let played = self
+                    .real_ids()
+                    .into_iter()
+                    .filter(|&id| self.pads.pulse(id, side, micros, 0, 1))
+                    .count();
+                Ok(json!({ "played": played }))
+            }
+            "subscribe" | "unsubscribe" => {
+                let Topics { topics } = rpc::params(p)?;
+                if let Some(bad) = topics.iter().find(|t| !TOPICS.contains(&t.as_str())) {
+                    return Err(RpcError::params(format!("unknown topic {bad}")));
+                }
+                let conn = self
+                    .conns
+                    .get_mut(&conn)
+                    .ok_or_else(|| RpcError::failed("gone"))?;
+                for t in topics {
+                    if request.method == "subscribe" {
+                        conn.topics.insert(t);
+                    } else {
+                        conn.topics.remove(&t);
+                    }
+                }
+                Ok(json!({ "topics": conn.topics }))
+            }
+            "input.capture" => {
+                let Enabled { enabled } = rpc::params(p)?;
+                let conn = self
+                    .conns
+                    .get_mut(&conn)
+                    .ok_or_else(|| RpcError::failed("gone"))?;
+                conn.capture = enabled;
+                Ok(json!({ "capture": self.capturing() }))
+            }
+            "daemon.quit" => {
+                self.quit = true;
+                Ok(json!({ "quitting": true }))
+            }
+            other => Err(RpcError::new(
+                code::METHOD_NOT_FOUND,
+                format!("no method {other}"),
+            )),
+        }
+    }
+
+    fn put_layout(&mut self, id: &str, layout: &Layout) -> Result<Value, RpcError> {
+        let check = self
+            .store
+            .put_layout(id, layout)
+            .map_err(RpcError::params)?;
+        if !check.is_ok() {
+            return Err(RpcError::new(code::INVALID_LAYOUT, "layout does not check")
+                .with_data(json!(check)));
+        }
+        self.reload_layouts();
+        self.emit("layouts", json!({ "id": id, "change": "saved" }));
+        Ok(json!({ "id": id, "check": check }))
+    }
+
+    fn import_steam(&mut self, p: &Value) -> Result<Value, RpcError> {
+        let Import {
+            id,
+            path,
+            text,
+            set,
+            name,
+        } = rpc::params(p)?;
+        let text = match (text, path) {
+            (Some(text), _) => text,
+            (None, Some(path)) => std::fs::read_to_string(&path)
+                .map_err(|e| RpcError::params(format!("{path}: {e}")))?,
+            (None, None) => return Err(RpcError::params("need text or path")),
+        };
+        let config = ControllerConfig::parse(&text).map_err(|e| RpcError::params(e.to_string()))?;
+        let mut imported =
+            Layout::from_config(&config, set.as_deref()).map_err(RpcError::params)?;
+        if let Some(name) = name {
+            imported.layout.name = name;
+        }
+        if imported.layout.name.trim().is_empty() {
+            imported.layout.name = id.clone();
+        }
+        let mut saved = self.put_layout(&id, &imported.layout)?;
+        saved["warnings"] = json!(imported.warnings);
+        Ok(saved)
+    }
+}
+
+#[derive(Deserialize)]
+struct Id {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct LayoutParam {
+    layout: Layout,
+}
+
+#[derive(Deserialize)]
+struct Put {
+    id: String,
+    layout: Layout,
+}
+
+#[derive(Deserialize)]
+struct Import {
+    id: String,
+    path: Option<String>,
+    text: Option<String>,
+    set: Option<String>,
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GameSet {
+    game: String,
+    layout: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SessionStart {
+    game: Option<String>,
+    layout: Option<String>,
+    pid: Option<u32>,
+    mode: Option<Mode>,
+}
+
+#[derive(Deserialize)]
+struct ModeParam {
+    mode: Mode,
+}
+
+#[derive(Deserialize)]
+struct ModeOpt {
+    mode: Option<Mode>,
+}
+
+#[derive(Deserialize)]
+struct Pulse {
+    side: String,
+    micros: u16,
+}
+
+#[derive(Deserialize)]
+struct Topics {
+    topics: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Enabled {
+    enabled: bool,
+}

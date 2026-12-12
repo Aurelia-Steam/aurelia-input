@@ -29,6 +29,13 @@ sdl = ["dep:sdl3-sys"]
 uinput = ["dep:evdev", "dep:libc"]
 # Tray icon and mode popups.
 tray = ["dep:ksni", "dep:notify-rust"]
+# The aurelia-input daemon binary.
+daemon = ["sdl", "uinput"]
+
+[[bin]]
+name = "aurelia-input"
+path = "src/main.rs"
+required-features = ["daemon"]
 
 [[example]]
 name = "probe"

@@ -44,3 +44,10 @@ fn bad_values_are_refused() {
             .is_err()
     );
 }
+
+#[test]
+fn floats_print_short() {
+    let text = serde_json::to_string(&Settings::default()).unwrap();
+    assert!(text.contains("\"haptic_tick_distance\":0.18,"), "{text}");
+    assert!(text.contains("\"stick_mouse_deadzone\":0.07,"), "{text}");
+}

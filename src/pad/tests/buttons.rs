@@ -10,3 +10,14 @@ fn press_and_release() {
     assert!(!pad.pressed(Button::A));
     assert!(pad.pressed(Button::Capture));
 }
+
+#[test]
+fn all_lists_every_bit_once() {
+    for (i, b) in Button::ALL.iter().enumerate() {
+        assert_eq!(*b as usize, i);
+    }
+    let pad = PadState::default()
+        .with(Button::RightHandTouch)
+        .with(Button::A);
+    assert_eq!(pad.held(), [Button::A, Button::RightHandTouch]);
+}

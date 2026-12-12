@@ -3,6 +3,11 @@
 mod emulate;
 mod source;
 
+/// Is a layout input held?
+pub fn input_pressed(pad: &PadState, source: &str, input: &str) -> bool {
+    source::pressed(pad, source, input)
+}
+
 pub use emulate::{
     CLICK_HAPTIC_INTENSITY, HAPTIC_TICK_DISTANCE, Haptic, Output, PAD_PIXELS, PadSide, SCROLL_STEP,
     STICK_MOUSE_DEADZONE, STICK_PIXELS_PER_SECOND, Tuning,

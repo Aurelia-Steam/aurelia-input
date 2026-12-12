@@ -1,0 +1,72 @@
+{
+  "name": "Desktop",
+  "description": "Mouse and keyboard, after Steam's desktop layout.",
+  "sources": {
+    "button_diamond": {
+      "mode": "four_buttons",
+      "inputs": {
+        "button_a": [{ "key": "RETURN" }],
+        "button_b": [{ "key": "ESCAPE" }],
+        "button_x": [{ "key": "BACKSPACE" }],
+        "button_y": [{ "key": "SPACE" }]
+      }
+    },
+    "dpad": {
+      "mode": "dpad",
+      "inputs": {
+        "dpad_north": [{ "key": "UP_ARROW" }],
+        "dpad_south": [{ "key": "DOWN_ARROW" }],
+        "dpad_east": [{ "key": "RIGHT_ARROW" }],
+        "dpad_west": [{ "key": "LEFT_ARROW" }]
+      }
+    },
+    "joystick": {
+      "mode": "dpad",
+      "inputs": {
+        "dpad_north": [{ "key": "UP_ARROW" }],
+        "dpad_south": [{ "key": "DOWN_ARROW" }],
+        "dpad_east": [{ "key": "RIGHT_ARROW" }],
+        "dpad_west": [{ "key": "LEFT_ARROW" }]
+      }
+    },
+    "right_joystick": {
+      "mode": "joystick_mouse",
+      "inputs": { "click": [{ "mouse": "LEFT" }] }
+    },
+    "left_trackpad": {
+      "mode": "scrollwheel",
+      "inputs": {
+        "scroll_clockwise": [{ "wheel": "SCROLL_DOWN" }],
+        "scroll_counterclockwise": [{ "wheel": "SCROLL_UP" }],
+        "click": [{ "mouse": "MIDDLE" }]
+      }
+    },
+    "right_trackpad": {
+      "mode": "absolute_mouse",
+      "inputs": { "click": [{ "mouse": "LEFT" }] }
+    },
+    "left_trigger": {
+      "mode": "trigger",
+      "inputs": { "edge": [{ "mouse": "RIGHT" }] },
+      "settings": { "output_trigger": 0 }
+    },
+    "right_trigger": {
+      "mode": "trigger",
+      "inputs": { "edge": [{ "mouse": "LEFT" }] },
+      "settings": { "output_trigger": 0 }
+    },
+    "switch": {
+      "mode": "switches",
+      "inputs": {
+        "button_escape": [{ "key": "ESCAPE" }],
+        "button_menu": [{ "key": "TAB" }],
+        "left_bumper": [{ "key": "LEFT_CONTROL" }],
+        "right_bumper": [{ "key": "LEFT_ALT" }],
+        "button_back_left_upper": [{ "key": "LEFT_SHIFT" }],
+        "button_back_right_upper": [{ "key": "PAGE_UP" }],
+        "button_back_left": [{ "key": "LEFT_WINDOWS" }],
+        "button_back_right": [{ "key": "PAGE_DOWN" }]
+      }
+    }
+  }
+}

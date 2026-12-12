@@ -1,7 +1,10 @@
 //! Physical controller state, Steam convention.
 
+use serde::Serialize;
+
 /// Physical buttons the engine reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
 #[repr(u8)]
 pub enum Button {
     A,
@@ -39,8 +42,40 @@ pub enum Button {
     RightHandTouch,
 }
 
+impl Button {
+    /// Every button, in bit order.
+    pub const ALL: [Button; 26] = [
+        Button::A,
+        Button::B,
+        Button::X,
+        Button::Y,
+        Button::DpadUp,
+        Button::DpadDown,
+        Button::DpadLeft,
+        Button::DpadRight,
+        Button::LeftBumper,
+        Button::RightBumper,
+        Button::Start,
+        Button::Back,
+        Button::Guide,
+        Button::LeftStick,
+        Button::RightStick,
+        Button::LeftPaddle1,
+        Button::RightPaddle1,
+        Button::LeftPaddle2,
+        Button::RightPaddle2,
+        Button::Capture,
+        Button::LeftPadClick,
+        Button::RightPadClick,
+        Button::LeftStickTouch,
+        Button::RightStickTouch,
+        Button::LeftHandTouch,
+        Button::RightHandTouch,
+    ];
+}
+
 /// Stick axes, -1 to 1.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub struct Stick {
     pub x: f32,
     /// Up is positive.
@@ -48,7 +83,7 @@ pub struct Stick {
 }
 
 /// Trackpad contact, -1 to 1.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub struct Touch {
     pub touched: bool,
     pub x: f32,
@@ -71,7 +106,7 @@ impl Touch {
 }
 
 /// Motion sensor reading, SDL axes.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub struct Motion {
     /// Radians per second: pitch, yaw, roll.
     pub gyro: [f32; 3],
@@ -105,6 +140,14 @@ impl PadState {
         } else {
             self.buttons &= !bit(button);
         }
+    }
+
+    /// Held buttons, bit order.
+    pub fn held(&self) -> Vec<Button> {
+        Button::ALL
+            .into_iter()
+            .filter(|&b| self.pressed(b))
+            .collect()
     }
 
     /// Builder: press one button.
