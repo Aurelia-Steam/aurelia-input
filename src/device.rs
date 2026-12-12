@@ -72,10 +72,10 @@ pub fn pulse_micros(intensity: u8) -> u16 {
 
 /// Haptic pulse report bytes.
 pub fn pulse_report(side: crate::engine::PadSide, on_us: u16, off_us: u16, repeat: u16) -> [u8; 8] {
-    // Side as hid-steam: 0 left.
+    // Triton: 1 left, 0 right.
     let side = match side {
-        crate::engine::PadSide::Left => 0,
-        crate::engine::PadSide::Right => 1,
+        crate::engine::PadSide::Left => 1,
+        crate::engine::PadSide::Right => 0,
     };
     let [on0, on1] = on_us.to_le_bytes();
     let [off0, off1] = off_us.to_le_bytes();
