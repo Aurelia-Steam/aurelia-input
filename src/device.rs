@@ -135,9 +135,9 @@ pub const CHIME_CLICK_MICROS: u16 = 20000;
 /// Pause between click and beep.
 pub const CHIME_GAP_MS: u64 = 50;
 /// Desktop chime: C, by ear.
-pub const CHIME_DESKTOP_HZ: u16 = 130;
+pub const CHIME_DESKTOP_HZ: u16 = 260;
 /// Gamepad chime: D, by ear.
-pub const CHIME_GAMEPAD_HZ: u16 = 270;
+pub const CHIME_GAMEPAD_HZ: u16 = 540;
 /// Chime length.
 pub const CHIME_MS: u16 = 135;
 
