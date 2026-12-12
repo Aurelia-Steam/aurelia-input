@@ -39,7 +39,17 @@ pub fn game_id(exe: &str) -> String {
 
 /// Heuristic: Windows exe or game folder.
 pub fn likely_game(name: &str, command: &str) -> bool {
-    let lower = command.to_lowercase();
+    let lower = command.to_lowercase().replace('\\', "/");
+    // Wine and Proton internals.
+    let tool_dirs = [
+        "c:/windows/",
+        "/compatibilitytools.d/",
+        "/steamapps/common/proton",
+        "/steamapps/common/steamlinuxruntime",
+    ];
+    if tool_dirs.iter().any(|d| lower.contains(d)) {
+        return false;
+    }
     let helper = [
         "steam.exe",
         "steamwebhelper.exe",
@@ -53,6 +63,8 @@ pub fn likely_game(name: &str, command: &str) -> bool {
         "wineboot.exe",
         "conhost.exe",
         "start.exe",
+        "lsass.exe",
+        "xalia.exe",
     ];
     let name = name.to_lowercase();
     if helper.contains(&name.as_str()) || name.ends_with("crashhandler.exe") {
@@ -62,6 +74,29 @@ pub fn likely_game(name: &str, command: &str) -> bool {
         || lower.contains("/steamapps/common/")
         || lower.contains("/games/")
         || lower.contains("/heroic/")
+}
+
+/// Higher is more game-like.
+fn rank(p: &ProcessInfo) -> u8 {
+    let installed = p
+        .command
+        .to_lowercase()
+        .replace('\\', "/")
+        .contains("/steamapps/common/");
+    match (p.likely_game, installed) {
+        (true, true) => 2,
+        (true, false) => 1,
+        _ => 0,
+    }
+}
+
+/// Any running Steam game, assigned or not.
+pub fn running_steam_game(processes: &[ProcessInfo]) -> Option<(String, u32)> {
+    processes
+        .iter()
+        .filter(|p| p.steam_app.is_some() && rank(p) == 2)
+        .map(|p| (p.game.clone(), p.pid))
+        .next()
 }
 
 /// Steam app id from environ bytes.
@@ -175,12 +210,10 @@ pub fn find(game: &str, processes: &[ProcessInfo]) -> Option<u32> {
     if let Some(app) = game.strip_prefix(STEAM_PREFIX) {
         let app: u32 = app.parse().ok()?;
         // Prefer the game over helpers.
-        let mut hits = processes.iter().filter(|p| p.steam_app == Some(app));
-        let all: Vec<_> = hits.by_ref().collect();
-        return all
+        return processes
             .iter()
-            .find(|p| p.likely_game)
-            .or(all.first())
+            .filter(|p| p.steam_app == Some(app))
+            .min_by_key(|p| std::cmp::Reverse(rank(p)))
             .map(|p| p.pid);
     }
     let exe = game.strip_prefix(EXE_PREFIX)?;

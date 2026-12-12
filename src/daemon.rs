@@ -563,16 +563,15 @@ impl Daemon {
     /// Start a session for running games.
     fn detect_game(&mut self) {
         let games = self.store.games().unwrap_or_default();
-        if games.is_empty() {
-            return;
-        }
         let running = crate::process::list();
         if self.dismissed.is_some_and(|p| !process_alive(p)) {
             self.dismissed = None;
         }
+        // Assigned games first, then any Steam game.
         let Some((game, pid)) = games
             .keys()
             .find_map(|g| crate::process::find(g, &running).map(|pid| (g.clone(), pid)))
+            .or_else(|| crate::process::running_steam_game(&running))
             .filter(|(_, pid)| Some(*pid) != self.dismissed)
         else {
             return;

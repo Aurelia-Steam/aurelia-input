@@ -52,3 +52,31 @@ fn steam_app_from_environment() {
     assert_eq!(find("steam:2694490", &all), Some(9));
     assert_eq!(find("steam:1", &all), None);
 }
+
+#[test]
+fn proton_game_beats_wine_helpers() {
+    let env = b"SteamAppId=2694490\0";
+    let lsass = from_proc(5, b"C:\\windows\\system32\\lsass.exe\0", "x", env).unwrap();
+    let xalia = from_proc(
+        6,
+        b"\\\\?\\Z:\\home\\a\\.local\\share\\Steam\\compatibilitytools.d\\GE\\xalia.exe\0",
+        "xalia.exe",
+        env,
+    )
+    .unwrap();
+    let game = from_proc(
+        7,
+        b"Z:\\home\\a\\.local\\share\\Steam\\steamapps\\common\\Path of Exile 2\\PathOfExileSteam.exe\0--nopatch\0",
+        "Main",
+        env,
+    )
+    .unwrap();
+    assert!(!lsass.likely_game && !xalia.likely_game && game.likely_game);
+    let all = [lsass, xalia, game];
+    assert_eq!(find("steam:2694490", &all), Some(7));
+    assert_eq!(
+        running_steam_game(&all),
+        Some(("steam:2694490".to_string(), 7))
+    );
+    assert_eq!(running_steam_game(&all[..2]), None);
+}
