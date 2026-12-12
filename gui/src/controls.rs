@@ -311,24 +311,60 @@ impl Controls {
             let gap = ui.spacing().item_spacing.x;
             let side = (ui.available_width() * 0.19).clamp(210.0, 250.0);
             let middle = (ui.available_width() - 2.0 * (side + gap)).max(300.0);
-            // Top row: sticks and face.
+            // Columns flow independently, no gaps.
             ui.horizontal_top(|ui| {
                 ui.allocate_ui(egui::vec2(side, 0.0), |ui| {
                     ui.vertical(|ui| {
                         ui.set_width(side);
                         self.group(ui, &LEFT_STICK, live);
+                        for g in LEFT {
+                            self.group(ui, g, live);
+                        }
                     });
                 });
                 ui.allocate_ui(egui::vec2(middle, 0.0), |ui| {
-                    ui.set_width(middle);
-                    let face = (side * 1.3).min(middle);
-                    ui.horizontal_top(|ui| {
-                        ui.add_space((middle - face) / 2.0);
-                        ui.allocate_ui(egui::vec2(face, 0.0), |ui| {
-                            ui.vertical(|ui| {
-                                ui.set_width(face);
-                                self.group(ui, &FACE, live);
+                    ui.vertical(|ui| {
+                        ui.set_width(middle);
+                        let face = (side * 1.3).min(middle);
+                        ui.horizontal_top(|ui| {
+                            ui.add_space((middle - face) / 2.0);
+                            ui.allocate_ui(egui::vec2(face, 0.0), |ui| {
+                                ui.vertical(|ui| {
+                                    ui.set_width(face);
+                                    self.group(ui, &FACE, live);
+                                });
                             });
+                        });
+                        ui.vertical_centered(|ui| {
+                            ui.add_space(8.0);
+                            let selected = self.focus.clone();
+                            if let Some(ctl) = pad::show(ui, live, selected.as_deref()) {
+                                self.focus = Some(ctl.source.to_string());
+                                if let Some(input) = ctl.input {
+                                    let prev = self.listen;
+                                    self.listen = true;
+                                    self.on_press(ctl.source, input);
+                                    self.listen = prev;
+                                }
+                            }
+                            ui.add_space(8.0);
+                            let label = if self.listen {
+                                RichText::new("● Listening: press a controller button")
+                                    .color(theme::ACCENT)
+                            } else {
+                                RichText::new("Press to bind from the controller")
+                            };
+                            if ui.toggle_value(&mut self.listen, label).changed() {
+                                let _ =
+                                    conn.call("input.capture", json!({ "enabled": self.listen }));
+                            }
+                            ui.label(
+                                RichText::new("Click a control or press it to edit its binding.")
+                                    .small()
+                                    .color(Color32::GRAY),
+                            );
+                            ui.add_space(10.0);
+                            check_panel(ui, &check);
                         });
                     });
                 });
@@ -336,55 +372,6 @@ impl Controls {
                     ui.vertical(|ui| {
                         ui.set_width(side);
                         self.group(ui, &RIGHT_STICK, live);
-                    });
-                });
-            });
-            ui.add_space(4.0);
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui(egui::vec2(side, 0.0), |ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(side);
-                        for g in LEFT {
-                            self.group(ui, g, live);
-                        }
-                    });
-                });
-                ui.allocate_ui(egui::vec2(middle, 0.0), |ui| {
-                    ui.set_width(middle);
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(8.0);
-                        let selected = self.focus.clone();
-                        if let Some(ctl) = pad::show(ui, live, selected.as_deref()) {
-                            self.focus = Some(ctl.source.to_string());
-                            if let Some(input) = ctl.input {
-                                let prev = self.listen;
-                                self.listen = true;
-                                self.on_press(ctl.source, input);
-                                self.listen = prev;
-                            }
-                        }
-                        ui.add_space(8.0);
-                        let label = if self.listen {
-                            RichText::new("● Listening: press a controller button")
-                                .color(theme::ACCENT)
-                        } else {
-                            RichText::new("Press to bind from the controller")
-                        };
-                        if ui.toggle_value(&mut self.listen, label).changed() {
-                            let _ = conn.call("input.capture", json!({ "enabled": self.listen }));
-                        }
-                        ui.label(
-                            RichText::new("Click a control or press it to edit its binding.")
-                                .small()
-                                .color(Color32::GRAY),
-                        );
-                        ui.add_space(10.0);
-                        check_panel(ui, &check);
-                    });
-                });
-                ui.allocate_ui(egui::vec2(side, 0.0), |ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(side);
                         for g in RIGHT {
                             self.group(ui, g, live);
                         }
