@@ -67,6 +67,40 @@
 		"id"		"2"
 		"mode"		"joystick_mouse"
 	}
+	"group"
+	{
+		"id"		"3"
+		"mode"		"scrollwheel"
+		"inputs"
+		{
+			"scroll_clockwise"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"mouse_wheel SCROLL_DOWN"
+						}
+					}
+				}
+			}
+			"scroll_counterclockwise"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"mouse_wheel SCROLL_UP"
+						}
+					}
+				}
+			}
+		}
+	}
 	"preset"
 	{
 		"id"		"0"
@@ -76,6 +110,7 @@
 			"0"		"button_diamond active"
 			"1"		"right_trackpad active"
 			"2"		"joystick active"
+			"3"		"left_trackpad active"
 		}
 	}
 }

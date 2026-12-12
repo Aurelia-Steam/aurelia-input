@@ -11,6 +11,10 @@ pub const PAD_PIXELS: f32 = 400.0;
 pub const STICK_PIXELS_PER_SECOND: f32 = 1200.0;
 /// Stick mouse ignores this deflection.
 pub const STICK_MOUSE_DEADZONE: f32 = 0.01;
+/// Scrollwheel rotation per step, radians.
+pub const SCROLL_STEP: f32 = std::f32::consts::PI / 6.0;
+/// Ignore angle near pad centre.
+const SCROLL_MIN_RADIUS: f32 = 0.3;
 /// Trackpad travel per haptic tick.
 pub const HAPTIC_TICK_DISTANCE: f32 = 0.18;
 /// Steam default: medium.
@@ -61,6 +65,8 @@ pub(crate) struct Frame<'a> {
 pub(crate) struct Carry {
     /// Trackpad travel since last tick.
     pub travel: [f32; 2],
+    /// Scrollwheel rotation since last step.
+    pub scroll: [f32; 2],
 }
 
 /// Wheel bindings held: key, direction.
@@ -193,6 +199,72 @@ fn click_haptic(
     }
 }
 
+/// Wrap an angle into -pi..pi.
+fn wrap(angle: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (angle + PI).rem_euclid(TAU) - PI
+}
+
+/// Circular scrolling on a trackpad.
+fn scrollwheel(
+    out: &mut Output,
+    carry: &mut Carry,
+    frame: &Frame<'_>,
+    source: &str,
+    group: &Group,
+) {
+    let (Some((side, now)), Some((_, before))) =
+        (trackpad(frame.pad, source), trackpad(frame.prev, source))
+    else {
+        return;
+    };
+    let slot = &mut carry.scroll[side as usize];
+    let radius = |t: &crate::pad::Touch| t.x.hypot(t.y);
+    if !(now.touched && before.touched) || radius(now) < SCROLL_MIN_RADIUS {
+        *slot = 0.0;
+        return;
+    }
+    if radius(before) < SCROLL_MIN_RADIUS {
+        return;
+    }
+    *slot += wrap(now.y.atan2(now.x) - before.y.atan2(before.x));
+    let intensity = haptic_intensity(group);
+    while slot.abs() >= SCROLL_STEP {
+        // Y up: clockwise lowers angle.
+        let input = if *slot < 0.0 {
+            "scroll_clockwise"
+        } else {
+            "scroll_counterclockwise"
+        };
+        *slot -= SCROLL_STEP.copysign(*slot);
+        out.wheel += wheel_steps(group, input);
+        if intensity > 0 {
+            out.haptics.push(Haptic { side, intensity });
+        }
+    }
+}
+
+/// Wheel direction bound to an input.
+fn wheel_steps(group: &Group, input: &str) -> i32 {
+    let Some(input) = group.inputs.iter().find(|i| i.name == input) else {
+        return 0;
+    };
+    input
+        .activators
+        .iter()
+        .filter(|a| a.kind.is_press())
+        .flat_map(|a| &a.bindings)
+        .map(|b| match &b.command {
+            Command::MouseWheel(name) => match name.to_ascii_uppercase().as_str() {
+                "SCROLL_UP" => 1,
+                "SCROLL_DOWN" => -1,
+                _ => 0,
+            },
+            _ => 0,
+        })
+        .sum()
+}
+
 /// Drop tiny deflection, rescale rest.
 fn stick_deadzone((x, y): (f32, f32)) -> (f32, f32) {
     let magnitude = x.hypot(y);
@@ -286,6 +358,7 @@ pub(crate) fn apply(
                 }
             }
         }
+        "scrollwheel" => scrollwheel(out, carry, frame, source_name, group),
         "joystick_mouse" => {
             let Some(value) = source::analog(pad, source_name, group) else {
                 return;

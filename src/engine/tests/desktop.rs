@@ -153,3 +153,45 @@ fn click_resets_travel() {
     let intensities: Vec<u8> = e.output().haptics.iter().map(|h| h.intensity).collect();
     assert_eq!(intensities, [CLICK_HAPTIC_INTENSITY]);
 }
+
+fn left_at(angle: f32) -> PadState {
+    PadState {
+        left_pad: Touch {
+            touched: true,
+            x: 0.8 * angle.cos(),
+            y: 0.8 * angle.sin(),
+        },
+        ..PadState::default()
+    }
+}
+
+#[test]
+fn scrollwheel_steps_and_ticks() {
+    let mut e = desktop();
+    e.update(&left_at(0.0));
+    // Clockwise, just past one step.
+    e.update(&left_at(-SCROLL_STEP * 1.1));
+    assert_eq!(e.output().wheel, -1);
+    let tick = Haptic {
+        side: PadSide::Left,
+        intensity: 2,
+    };
+    assert_eq!(e.output().haptics, [tick]);
+    // Back counterclockwise two steps.
+    e.update(&left_at(SCROLL_STEP * 1.2));
+    assert_eq!(e.output().wheel, 2);
+}
+
+#[test]
+fn scrollwheel_ignores_centre_and_wraps() {
+    let mut e = desktop();
+    let mut centre = left_at(0.0);
+    centre.left_pad.x = 0.05;
+    e.update(&centre);
+    e.update(&left_at(-SCROLL_STEP * 2.0));
+    assert_eq!(e.output().wheel, 0);
+    // Crossing pi must not jump.
+    e.update(&left_at(3.1));
+    e.update(&left_at(-3.1));
+    assert_eq!(e.output().wheel, 0);
+}

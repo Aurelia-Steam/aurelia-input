@@ -4,7 +4,7 @@ mod emulate;
 mod source;
 
 pub use emulate::{
-    CLICK_HAPTIC_INTENSITY, HAPTIC_TICK_DISTANCE, Haptic, Output, PAD_PIXELS, PadSide,
+    CLICK_HAPTIC_INTENSITY, HAPTIC_TICK_DISTANCE, Haptic, Output, PAD_PIXELS, PadSide, SCROLL_STEP,
     STICK_MOUSE_DEADZONE, STICK_PIXELS_PER_SECOND,
 };
 
@@ -342,11 +342,11 @@ impl Engine {
         }
 
         // Wheel ticks on press only.
-        self.output.wheel = held
+        self.output.wheel += held
             .iter()
             .filter(|h| !self.held_wheel.contains(h))
             .map(|(_, dir)| dir)
-            .sum();
+            .sum::<i32>();
         self.held_wheel = held;
         self.prev = *pad;
     }
