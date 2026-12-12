@@ -19,11 +19,15 @@ const ASPECT: f32 = 0.684;
 /// Shift up; trigger tags touch top.
 const TOP: f32 = -0.036;
 
-const BODY: Color32 = Color32::from_rgb(13, 15, 19);
-const LINE: Color32 = Color32::from_rgb(236, 238, 242);
-const FAINT: Color32 = Color32::from_rgb(70, 74, 84);
-const KEY: Color32 = Color32::from_rgb(13, 15, 19);
-const KEY_HOVER: Color32 = Color32::from_rgb(44, 48, 58);
+// Aurelia logo golds, not Steam white.
+const BODY: Color32 = Color32::from_rgb(22, 18, 12);
+const LINE: Color32 = Color32::from_rgb(203, 154, 52);
+const FAINT: Color32 = Color32::from_rgb(110, 82, 28);
+const KEY: Color32 = Color32::from_rgb(30, 25, 16);
+const KEY_HOVER: Color32 = Color32::from_rgb(62, 49, 24);
+/// Selected outline, labels.
+const PICKED: Color32 = Color32::from_rgb(255, 226, 150);
+const TEXT: Color32 = Color32::from_rgb(238, 222, 188);
 
 /// Front outline, clockwise, width units.
 const SILHOUETTE: &[(f32, f32)] = &[
@@ -1159,12 +1163,12 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>, kind: PadKind) -> 
             KEY
         };
         let stroke = if chosen {
-            Stroke::new(cv.line() + 1.0, theme::ACCENT)
+            Stroke::new(cv.line() + 1.0, PICKED)
         } else {
             edge
         };
         let mut text_at = centre;
-        let text_color = if held { Color32::BLACK } else { LINE };
+        let text_color = if held { Color32::BLACK } else { TEXT };
         match ctl.shape {
             Round => {
                 p.circle(centre, rect.width() / 2.0, fill, stroke);
@@ -1235,7 +1239,7 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>, kind: PadKind) -> 
             }
             Trackpad(angle) => {
                 let line = if held {
-                    Stroke::new(cv.line() + 1.0, theme::ACCENT)
+                    Stroke::new(cv.line() + 1.0, PICKED)
                 } else {
                     stroke
                 };
@@ -1291,7 +1295,7 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>, kind: PadKind) -> 
     }
     if let Some(cross) = model.cross {
         let stroke = if selected == Some("dpad") {
-            Stroke::new(cv.line() + 1.0, theme::ACCENT)
+            Stroke::new(cv.line() + 1.0, PICKED)
         } else {
             edge
         };
@@ -1307,7 +1311,7 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>, kind: PadKind) -> 
         }
         Badge::Xbox(at) => {
             p.circle_stroke(cv.at(at), cv.len(0.027), Stroke::new(cv.line(), LINE));
-            p.text(cv.at(at), Align2::CENTER_CENTER, "X", cv.font(13.0), LINE);
+            p.text(cv.at(at), Align2::CENTER_CENTER, "X", cv.font(13.0), TEXT);
         }
         Badge::None => {}
     }
