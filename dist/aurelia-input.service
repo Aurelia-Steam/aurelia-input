@@ -1,0 +1,12 @@
+[Unit]
+Description=aurelia-input controller daemon (open Steam Input)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=%h/.cargo/bin/aurelia-input run
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,298 @@
+# aurelia-input launcher API
+
+`aurelia-input` is a background service that replaces Steam Input. It reads the controller, runs a layout, and feeds a virtual Xbox pad plus a virtual keyboard and mouse. Launchers such as Heroic control it over a local socket. A launcher can:
+
+- build its own layout editor from a schema the daemon provides,
+- save layouts and assign them to games,
+- start a session when a game launches,
+- listen to live controller input for "press a button to bind".
+
+The launcher never talks to the controller itself.
+
+Protocol version: **1**. Schema version: **1**.
+
+## Connecting
+
+The transport is JSON-RPC 2.0 over a Unix stream socket, one JSON message per line (`\n`-terminated).
+
+| | Path |
+|---|---|
+| Socket | `$XDG_RUNTIME_DIR/aurelia-input.sock` (override: `$AURELIA_INPUT_SOCKET`) |
+| Config store | `$XDG_CONFIG_HOME/aurelia-input/` (override: `$AURELIA_INPUT_HOME`) |
+
+The socket is only accessible to the user who runs the daemon.
+
+**Starting the daemon.** Usually it runs as a systemd user service (`dist/aurelia-input.service`). If the socket isn't there, a launcher may start `aurelia-input run` itself and retry the connection for a few seconds. A second copy refuses to start while one is running, so starting it unconditionally is safe.
+
+**First call.** Send `hello` and check `protocol`. Protocol 1 only adds fields and methods; anything that breaks clients bumps the number.
+
+```json
+→ {"jsonrpc":"2.0","id":1,"method":"hello"}
+← {"jsonrpc":"2.0","id":1,"result":{"name":"aurelia-input","version":"0.1.0","protocol":1,"schema":1,"topics":["mode","controllers","session","layouts","settings","input","state"]}}
+```
+
+Replies carry the request's `id`. Events are notifications without an `id` (see [Events](#events)). A client must be ready to receive event lines between replies.
+
+**From a shell**, for trying things out:
+
+```sh
+aurelia-input call layouts.list
+aurelia-input call layouts.get '{"id":"desktop"}'
+aurelia-input watch input mode
+```
+
+## Concepts
+
+### Modes
+
+The controller is in one of two modes. Holding ≡ for 1 s switches between them, as does `mode.set` or the tray menu.
+
+| Mode | What runs | Output |
+|---|---|---|
+| `gamepad` | the gamepad layout (see [Sessions](#games-and-sessions)) | virtual Xbox pad; `passthrough` forwards the controller as-is |
+| `desktop` | the desktop layout (`settings.desktop_layout`, default `desktop`) | virtual keyboard and mouse |
+
+### Layouts
+
+A layout says what each **physical source** of the controller does. Each source runs in one **mode** (such as joystick or mouse). Each mode has **inputs** (buttons or directions), and each input has a list of **bindings**.
+
+```json
+{
+  "name": "Heroic menus",
+  "description": "Optional.",
+  "sources": {
+    "button_diamond": {
+      "mode": "four_buttons",
+      "inputs": {
+        "button_a": [{ "key": "RETURN" }],
+        "button_b": [{ "key": "ESCAPE" }, { "on": "long_press", "xinput": "guide" }]
+      }
+    },
+    "right_trackpad": {
+      "mode": "absolute_mouse",
+      "inputs": { "click": [{ "mouse": "LEFT", "label": "Click" }] },
+      "settings": { "sensitivity": 150, "haptic_intensity": 3 }
+    }
+  }
+}
+```
+
+A source that isn't listed does nothing in this layout.
+
+**Bindings.** Each binding has exactly one output key:
+
+| Key | Value | Example |
+|---|---|---|
+| `xinput` | virtual Xbox button | `{"xinput": "a"}` |
+| `key` | keyboard key | `{"key": "SPACE"}` |
+| `mouse` | mouse button | `{"mouse": "RIGHT"}` |
+| `wheel` | `SCROLL_UP` / `SCROLL_DOWN` | `{"wheel": "SCROLL_UP"}` |
+| `game_action` | Steam Input API action (future use) | `{"game_action": {"set": "InGame", "action": "jump"}}` |
+| `steam` | raw Steam binding string, kept from imports | `{"steam": "controller_action SHOW_KEYBOARD"}` |
+
+Optional fields:
+
+- `on`: when the binding fires. `press` is the default and is left out when writing. The other values are `release`, `long_press`, `double_press` and `start_press`.
+- `label`: a display name.
+
+**What a launcher can rely on.** Every valid source, mode, input, setting, trigger and output name comes from `schema.get`; don't hard-code them. In particular:
+
+- An input is valid for a source when it's in its mode's `inputs` or in the source's `extra_inputs` (for example `click` on sticks and trackpads).
+- Settings are numbers; `schema.get` gives each one's range, default and labelled choices.
+
+**Ids.** Layout ids are lowercase letters, digits, `.`, `_` and `-`, at most 64 characters, starting with a letter or digit.
+
+**Built-in layouts:**
+
+| Id | What it is |
+|---|---|
+| `passthrough` | no remapping |
+| `desktop` | mouse and keyboard, modelled on Steam's desktop layout |
+
+Saving a layout under a built-in id (other than `passthrough`) overrides it. Deleting that copy brings the built-in back. `layouts.list` reports each layout's `origin`: `builtin`, `user` or `override`.
+
+**Saving is checked.** `layouts.put` refuses a layout with errors, using error code `-32002`, and returns the check result in `error.data`. Warnings don't block saving; they mark parts that are kept but have no effect yet, such as a `long_press` binding. Run `layouts.check` to validate while the user is still editing.
+
+**Steam configs.** `layouts.import_steam` converts a Steam `controller_*.vdf` into a layout. It imports one action set, and reports what it dropped (mode shifts, other sets, chords) as `warnings`.
+
+### Games and sessions
+
+A **game id** is any string the launcher chooses. Keep it stable and namespaced, for example `heroic:legendary:Quail`, `heroic:gog:1207658924` or `steam:1942280`.
+
+- `games.set` assigns a layout to a game; the assignment is stored in `games.json`.
+- `session.start` tells the daemon a game is running. The gamepad layout is then picked in this order:
+  1. the session's `layout`,
+  2. the game's assigned layout,
+  3. `settings.gamepad_layout`,
+  4. `passthrough`.
+
+  A missing layout falls back to `passthrough`.
+- Pass the game's `pid` so the session ends by itself when that process exits; the daemon checks once a second. Otherwise call `session.stop`.
+- `session.start` switches to gamepad mode unless you pass `mode`.
+
+There is one session at a time. A new `session.start` replaces the old one.
+
+### Binding UI: capture and input events
+
+To let the user press the button they want to remap:
+
+1. Call `subscribe` with the `input` topic. You'll get an `input` event on every press and release, named in layout terms (`source`, `input`), so the result can go straight into a layout.
+2. While the editor is open, call `input.capture` with `{"enabled": true}`. The virtual devices then stay neutral, so the presses don't also click around the desktop or reach a game. Capture ends when the client disconnects or sends `{"enabled": false}`.
+
+Stick and trackpad directions arrive as `dpad_*` inputs once the deflection passes 0.5 (trackpads also need a click, as in Steam). Triggers arrive as `click`/`edge` when fully pulled.
+
+For a live controller picture, subscribe to `state` instead. It sends the full pad state at up to 30 Hz.
+
+## Methods
+
+Params are a JSON object; `{}` or omitted when none are needed.
+
+| Method | Params | Result |
+|---|---|---|
+| `hello` | — | name, version, protocol, schema, topics |
+| `status` | — | `mode`, `desktop_layout`, `gamepad_layout` (resolved ids), `session`, `controllers`, `capture`, `virtual_devices`, `store` |
+| `schema.get` | — | the [schema](#schema) |
+| `controllers.list` | — | `[{id, name, vendor, product, path, touchpads, motion}]` |
+| `layouts.list` | — | `[{id, name, description?, origin}]` |
+| `layouts.get` | `{id}` | layout |
+| `layouts.check` | `{layout}` | `{errors: [..], warnings: [..]}` |
+| `layouts.put` | `{id, layout}` | `{id, check}`; error `-32002` with the check result in `data` |
+| `layouts.delete` | `{id}` | `{deleted: bool}` |
+| `layouts.import_steam` | `{id, path? \| text?, set?, name?}` | `{id, check, warnings}` |
+| `games.list` | — | `{gameId: layoutId}` |
+| `games.set` | `{game, layout}`; a `null` layout clears it | `{game, layout}` |
+| `session.start` | `{game?, layout?, pid?, mode?}` | session |
+| `session.stop` | — | `{stopped: bool}` |
+| `session.get` | — | session or `null` |
+| `mode.get` | — | `{mode}` |
+| `mode.set` | `{mode: "gamepad" \| "desktop"}` | `{mode}` |
+| `settings.get` | — | settings |
+| `settings.set` | partial settings, deep-merged; `null` resets a key | settings; error `-32602` on out-of-range values |
+| `settings.reset` | — | default settings |
+| `haptics.chime` | `{mode?}` | `{played}`: plays the mode chime |
+| `haptics.pulse` | `{side: "left" \| "right", micros}` | `{played}` |
+| `subscribe` / `unsubscribe` | `{topics: [..]}` | `{topics}`: this connection's topics |
+| `input.capture` | `{enabled}` | `{capture}` |
+| `daemon.quit` | — | `{quitting: true}` |
+
+A session object looks like `{game, layout, pid, started}`, where `layout` is the resolved id and `started` is in Unix seconds.
+
+### Settings
+
+```json
+{
+  "tuning": {
+    "stick_mouse_deadzone": 0.07,
+    "haptic_tick_distance": 0.18,
+    "scroll_step_degrees": 15,
+    "stick_pixels_per_second": 1200,
+    "pad_pixels": 400
+  },
+  "chime": {
+    "enabled": true, "click_micros": 20000, "gap_ms": 50,
+    "desktop_hz": 988, "gamepad_hz": 1976, "duration_ms": 70,
+    "gain_db": -15, "lfo_hz": 988, "lfo_depth": 40
+  },
+  "click_pulse_micros": 50000,
+  "mode_hold_seconds": 1.0,
+  "popup": { "enabled": true, "ms": 4000 },
+  "start_mode": "gamepad",
+  "desktop_layout": "desktop",
+  "gamepad_layout": "heroic-menus"
+}
+```
+
+`gamepad_layout` is optional (no value means `passthrough`). Ranges are checked: for example `stick_mouse_deadzone` must be 0–0.9, `mode_hold_seconds` 0.1–10 and `popup.ms` 500–60000. Hand edits to `settings.json` take effect within a second.
+
+### Schema
+
+`schema.get` returns:
+
+- `version`
+- `sources`: `[{id, label, modes, extra_inputs}]`
+- `modes`: `[{id, label, inputs, settings}]`. Each setting is `{id, label, min, max, default, choices?}`; a `null` default means "the source's own side".
+- `triggers`: `[{id, label, supported}]`
+- `outputs`: `{xinput, key, mouse, wheel}`
+
+Inputs and outputs come with `{id, label}` where a label is useful.
+
+## Events
+
+Subscribed events arrive as `{"jsonrpc":"2.0","method":"event","params":{"topic":…, …}}`:
+
+| Topic | Params |
+|---|---|
+| `mode` | `{mode}` |
+| `controllers` | `{controllers: [..]}` when one connects or leaves |
+| `session` | `{session}`; `null` plus a `reason` when it ends (`stopped`, `process exited`) |
+| `layouts` | `{id, change: "saved" \| "deleted"}` |
+| `settings` | `{settings}` |
+| `input` | `{controller, source, input, pressed}` |
+| `state` | `{controller, pad: {buttons, left_stick, right_stick, left_trigger, right_trigger, left_pad, right_pad, motion}}` |
+
+## Errors
+
+| Code | Meaning |
+|---|---|
+| -32700 | line isn't JSON |
+| -32600 | not a JSON-RPC 2.0 request |
+| -32601 | unknown method |
+| -32602 | bad params or a refused value |
+| -32000 | failed (I/O and similar) |
+| -32001 | not found (layout id) |
+| -32002 | layout failed the check; `data` holds `{errors, warnings}` |
+
+## Example: Node / Electron
+
+```js
+const net = require('node:net');
+const path = require('node:path');
+
+function connect() {
+  const sock = net.createConnection(
+    process.env.AURELIA_INPUT_SOCKET ??
+      path.join(process.env.XDG_RUNTIME_DIR, 'aurelia-input.sock'));
+  let nextId = 1, buffer = '';
+  const pending = new Map();
+  const listeners = new Set();
+  sock.on('data', chunk => {
+    buffer += chunk;
+    let nl;
+    while ((nl = buffer.indexOf('\n')) >= 0) {
+      const msg = JSON.parse(buffer.slice(0, nl));
+      buffer = buffer.slice(nl + 1);
+      if (msg.id != null && pending.has(msg.id)) {
+        const { resolve, reject } = pending.get(msg.id);
+        pending.delete(msg.id);
+        msg.error ? reject(msg.error) : resolve(msg.result);
+      } else if (msg.method === 'event') {
+        listeners.forEach(fn => fn(msg.params));
+      }
+    }
+  });
+  const call = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    sock.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+  });
+  return { call, onEvent: fn => listeners.add(fn), close: () => sock.end() };
+}
+
+// On game launch:
+const input = connect();
+await input.call('session.start', { game: 'heroic:legendary:Quail', pid: child.pid });
+
+// "Press a button" in a layout editor:
+await input.call('subscribe', { topics: ['input'] });
+await input.call('input.capture', { enabled: true });
+input.onEvent(e => {
+  if (e.topic === 'input' && e.pressed) bindTo(e.source, e.input);
+});
+```
+
+## Current limits (protocol 1)
+
+- Only `press` bindings run. The other triggers are stored and reported as warnings.
+- No gyro, flick stick, mode shifts or chords yet.
+- All controllers share one virtual pad and one virtual desktop device.
+- Linux only: SDL3 for input, uinput for output.
