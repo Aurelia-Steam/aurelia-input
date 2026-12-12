@@ -23,6 +23,7 @@ pub mod process;
 pub mod rpc;
 pub mod schema;
 pub mod settings;
+pub mod steam_layouts;
 pub mod store;
 pub mod templates;
 #[cfg(all(feature = "tray", target_os = "linux"))]

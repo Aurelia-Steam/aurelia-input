@@ -169,6 +169,8 @@ Params are a JSON object; `{}` or omitted when none are needed.
 | Method | Params | Result |
 |---|---|---|
 | `hello` | — | name, version, protocol, schema, topics |
+| `steam.layouts` | — | Every layout Steam keeps on disk: `[{kind, title, path, app?, game?, controller?, id}]`. `kind` is `preset` (controller_base/templates), `default` (Steam's own desktop, chord and Big Picture configs), `user` (your saved layouts per game from `Steam Controller Configs/<account>/config/<app>/`) or `workshop` (downloaded configs; `app` comes from your configsets). Files without presets are left out. |
+| `steam.layout` | `path`, `set?` | One of those files converted, not saved: `{layout, warnings}`. Only paths inside a Steam install are accepted. |
 | `status` | — | `mode`, `desktop_layout`, `gamepad_layout` (resolved ids), `session`, `controllers`, `capture`, `virtual_devices` (shared keyboard and mouse), `virtual_pads` (one per connected controller), `input_backend` (the one running), `held_hidraw` (puck hidraw nodes held open, `steam` backend only), `build` (changes with every rebuild), `store` |
 | `schema.get` | — | the [schema](#schema) |
 | `controllers.list` | — | `[{id, name, vendor, product, path, touchpads, motion}]` |

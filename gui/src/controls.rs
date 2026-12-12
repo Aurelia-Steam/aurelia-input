@@ -30,6 +30,43 @@ pub struct PresetRow {
     pub id: String,
 }
 
+/// One row of steam.layouts.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SteamRow {
+    pub kind: String,
+    pub title: String,
+    pub path: String,
+    pub app: Option<u32>,
+    pub game: Option<String>,
+    pub controller: Option<String>,
+    pub id: String,
+}
+
+impl SteamRow {
+    /// Title, game and controller.
+    fn label(&self) -> String {
+        let mut text = self.title.clone();
+        match (&self.game, self.app) {
+            (Some(game), _) => text = format!("{game}: {text}"),
+            (None, Some(app)) => text = format!("App {app}: {text}"),
+            _ => {}
+        }
+        if let Some(c) = &self.controller {
+            let label = aurelia_input::steam_layouts::controller_label(c);
+            text = format!("{text}  · {label}");
+        }
+        text
+    }
+}
+
+/// Steam groups, in list order.
+const STEAM_KINDS: &[(&str, &str)] = &[
+    ("preset", "Steam presets"),
+    ("default", "Steam defaults"),
+    ("user", "My Steam layouts"),
+    ("workshop", "Workshop layouts"),
+];
+
 /// A titled binding group.
 struct Group {
     title: &'static str,
@@ -140,6 +177,9 @@ struct NameDialog {
 pub struct Controls {
     pub rows: Vec<LayoutRow>,
     pub presets: Vec<PresetRow>,
+    pub steam: Vec<SteamRow>,
+    /// Steam layout open, unsaved.
+    viewing: Option<SteamRow>,
     pub current: Option<String>,
     layout: Layout,
     saved: Layout,
@@ -208,6 +248,12 @@ impl Controls {
         if let Ok(p) = conn.get("presets.list", json!({})) {
             self.presets = p;
         }
+        if let Ok(steam) = conn.get("steam.layouts", json!({})) {
+            self.steam = steam;
+        }
+        if self.viewing.is_some() {
+            return;
+        }
         let keep = self.current.clone();
         let pick = keep
             .filter(|id| self.rows.iter().any(|r| &r.id == id))
@@ -223,6 +269,7 @@ impl Controls {
         match conn.get::<Layout>("layouts.get", json!({ "id": id })) {
             Ok(layout) => {
                 self.current = Some(id.to_string());
+                self.viewing = None;
                 self.layout = layout.clone();
                 self.saved = layout;
                 self.message = None;
@@ -237,8 +284,39 @@ impl Controls {
             Ok(_) => {
                 self.saved = self.layout.clone();
                 self.current = Some(id.to_string());
+                self.viewing = None;
                 self.message = Some((true, format!("Saved {id}")));
                 self.refresh(conn);
+            }
+            Err(e) => self.message = Some((false, e)),
+        }
+    }
+
+    /// Open a Steam layout unsaved.
+    fn view_steam(&mut self, conn: &mut Conn, row: SteamRow) {
+        let reply = conn
+            .call("steam.layout", json!({ "path": row.path }))
+            .and_then(|v| {
+                let warnings = v["warnings"].as_array().map_or(0, Vec::len);
+                serde_json::from_value::<Layout>(v["layout"].clone())
+                    .map(|l| (l, warnings))
+                    .map_err(|e| e.to_string())
+            });
+        match reply {
+            Ok((layout, warnings)) => {
+                self.layout = layout.clone();
+                self.saved = layout;
+                self.current = None;
+                let note = if warnings > 0 {
+                    format!(", {warnings} parts not supported yet")
+                } else {
+                    String::new()
+                };
+                self.message = Some((
+                    true,
+                    format!("Steam layout, not saved: Save as… keeps a copy{note}"),
+                ));
+                self.viewing = Some(row);
             }
             Err(e) => self.message = Some((false, e)),
         }
@@ -398,16 +476,23 @@ impl Controls {
     fn toolbar(&mut self, ui: &mut Ui, conn: &mut Conn) {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Layout").strong());
-            let current = self
-                .rows
-                .iter()
-                .find(|r| Some(&r.id) == self.current.as_ref())
-                .map_or("—".to_string(), |r| format!("{}  ({})", r.name, r.id));
+            let current = match &self.viewing {
+                Some(v) => format!("Steam: {}", v.label()),
+                None => self
+                    .rows
+                    .iter()
+                    .find(|r| Some(&r.id) == self.current.as_ref())
+                    .map_or("—".to_string(), |r| format!("{}  ({})", r.name, r.id)),
+            };
             let mut pick = None;
+            let mut steam_pick = None;
             egui::ComboBox::from_id_salt("layout-pick")
-                .width(260.0)
+                .width(340.0)
+                .height(560.0)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .selected_text(current)
                 .show_ui(ui, |ui| {
+                    ui.label(RichText::new("My layouts").strong());
                     for r in &self.rows {
                         let text = format!("{}  ({}, {})", r.name, r.id, r.origin);
                         if ui
@@ -415,11 +500,40 @@ impl Controls {
                             .clicked()
                         {
                             pick = Some(r.id.clone());
+                            ui.close();
                         }
+                    }
+                    ui.separator();
+                    for (kind, heading) in STEAM_KINDS {
+                        let mut rows: Vec<&SteamRow> =
+                            self.steam.iter().filter(|r| r.kind == *kind).collect();
+                        rows.sort_by_cached_key(|r| r.label().to_lowercase());
+                        if rows.is_empty() {
+                            continue;
+                        }
+                        let title = format!("{heading} ({})", rows.len());
+                        ui.menu_button(RichText::new(title).strong(), |ui| {
+                            egui::ScrollArea::vertical()
+                                .id_salt(("steam-kind", *kind))
+                                .max_height(560.0)
+                                .show(ui, |ui| {
+                                    for r in rows {
+                                        let open =
+                                            self.viewing.as_ref().is_some_and(|v| v.path == r.path);
+                                        if ui.selectable_label(open, r.label()).clicked() {
+                                            steam_pick = Some(r.clone());
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                        });
                     }
                 });
             if let Some(id) = pick {
                 self.load(conn, &id);
+            }
+            if let Some(row) = steam_pick {
+                self.view_steam(conn, row);
             }
             if ui.button("New").clicked() {
                 self.dialog = Some(NameDialog {
@@ -463,9 +577,13 @@ impl Controls {
                 self.save(conn, id);
             }
             if ui.button("Save as…").clicked() {
+                let id = self
+                    .viewing
+                    .as_ref()
+                    .map_or(String::new(), |v| v.id.clone());
                 self.dialog = Some(NameDialog {
                     title: "Save layout as",
-                    id: String::new(),
+                    id,
                     name: self.layout.name.clone(),
                     preset: None,
                     blank: false,

@@ -759,6 +759,8 @@ impl Daemon {
                 Ok(json!(list))
             }
             "presets.list" => Ok(json!(crate::templates::list())),
+            "steam.layouts" => Ok(json!(crate::steam_layouts::list())),
+            "steam.layout" => self.steam_layout(p),
             "games.set" => {
                 let GameSet { game, layout } = rpc::params(p)?;
                 self.store
@@ -932,6 +934,25 @@ impl Daemon {
         self.reload_layouts();
         self.emit("layouts", json!({ "id": id, "change": "saved" }));
         Ok(json!({ "id": id, "check": check }))
+    }
+
+    /// A Steam layout, converted, unsaved.
+    fn steam_layout(&self, p: &Value) -> Result<Value, RpcError> {
+        #[derive(Deserialize)]
+        struct Preview {
+            path: String,
+            set: Option<String>,
+        }
+        let Preview { path, set } = rpc::params(p)?;
+        let file = std::path::Path::new(&path);
+        if !crate::steam_layouts::is_steam_file(file) {
+            return Err(RpcError::params(format!("{path}: not a Steam file")));
+        }
+        let text =
+            std::fs::read_to_string(file).map_err(|e| RpcError::params(format!("{path}: {e}")))?;
+        let config = ControllerConfig::parse(&text).map_err(|e| RpcError::params(e.to_string()))?;
+        let imported = Layout::from_config(&config, set.as_deref()).map_err(RpcError::params)?;
+        Ok(json!({ "layout": imported.layout, "warnings": imported.warnings }))
     }
 
     fn import_steam(&mut self, p: &Value) -> Result<Value, RpcError> {
