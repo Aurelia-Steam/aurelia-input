@@ -15,7 +15,7 @@ use crate::mode::Mode;
 /// Name in tray and popups.
 pub const APP_NAME: &str = "Aurelia Input";
 /// Popup display time.
-pub const POPUP_MS: u32 = 2000;
+pub const POPUP_MS: u32 = 4000;
 /// How to switch by hand.
 pub const SWITCH_HINT: &str = "Hold ≡ for one second to switch.";
 
