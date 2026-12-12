@@ -187,6 +187,14 @@ impl SettingsPage {
                                  no trackpad haptics, needs lizard_mode=N",
                             )
                             .clicked();
+                        apply |= ui
+                            .selectable_value(&mut s.input_backend, InputBackend::Steam, "Steam")
+                            .on_hover_text(
+                                "Registers like Steam: holds every puck interface and \
+                                 shows pads as Steam Virtual Gamepad (28de:11ff). \
+                                 Games need `aurelia-input launch`, or SDL ignores the pad",
+                            )
+                            .clicked();
                         ui.label(
                             RichText::new("applies after a daemon restart")
                                 .small()

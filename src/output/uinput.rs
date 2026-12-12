@@ -11,14 +11,11 @@ use evdev::{
 
 use super::keys::{KEYS, MOUSE_BUTTONS};
 use super::{
-    DesktopState, PRODUCT, Rumble, RumbleEffects, STICK_MAX, STICK_MIN, TRIGGER_MAX, VENDOR,
-    VERSION, XBOX_BUTTONS, code, xbox_frame,
+    DesktopState, PadIdentity, Rumble, RumbleEffects, STICK_MAX, TRIGGER_MAX, VERSION,
+    XBOX_BUTTONS, code, xbox_frame,
 };
 use crate::engine::Output;
 use crate::pad::PadState;
-
-/// Device name shown to apps.
-pub const NAME: &str = "Aurelia Virtual Gamepad";
 
 /// Effects a game may upload.
 const MAX_EFFECTS: u32 = 16;
@@ -43,6 +40,11 @@ fn set_nonblocking(fd: RawFd) -> io::Result<()> {
 impl VirtualPad {
     /// Create the device; needs /dev/uinput.
     pub fn create() -> io::Result<Self> {
+        Self::create_as(PadIdentity::Aurelia)
+    }
+
+    /// Create with a given identity.
+    pub fn create_as(identity: PadIdentity) -> io::Result<Self> {
         let keys: AttributeSet<KeyCode> = XBOX_BUTTONS.iter().map(|&(_, c)| KeyCode(c)).collect();
         let axis = |c, min, max, fuzz, flat| {
             UinputAbsSetup::new(
@@ -50,10 +52,12 @@ impl VirtualPad {
                 AbsInfo::new(0, min, max, fuzz, flat, 0),
             )
         };
-        let stick = |c| axis(c, STICK_MIN, STICK_MAX, 16, 128);
+        let stick = |c| axis(c, identity.stick_min(), STICK_MAX, 16, 128);
+        let (vendor, product, version) = identity.ids();
+        let name = identity.name();
         let mut builder = VirtualDevice::builder()?
-            .name(NAME)
-            .input_id(InputId::new(BusType::BUS_USB, VENDOR, PRODUCT, VERSION))
+            .name(&name)
+            .input_id(InputId::new(BusType::BUS_USB, vendor, product, version))
             .with_keys(&keys)?
             .with_ff(&AttributeSet::from_iter([FFEffectCode::FF_RUMBLE]))?
             .with_ff_effects_max(MAX_EFFECTS);

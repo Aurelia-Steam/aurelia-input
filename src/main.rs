@@ -109,23 +109,28 @@ fn launch(rest: &[&str]) -> Result<(), String> {
     let (game, layout) = launch_game(&rest[..split])?;
     let command = &rest[split + 1..];
     let (program, args) = command.split_first().ok_or("launch needs a command")?;
-    let mut child = std::process::Command::new(program)
-        .args(args)
-        .spawn()
-        .map_err(|e| format!("{program}: {e}"))?;
-    let session = json!({ "game": game, "layout": layout, "pid": child.id() });
     // Game runs even without daemon.
-    let mut client = match connect().and_then(|mut c| {
-        c.call("session.start", session)
-            .map_err(|e| e.to_string())?;
-        Ok(c)
-    }) {
-        Ok(c) => Some(c),
-        Err(e) => {
-            eprintln!("aurelia-input: no session: {e}");
-            None
-        }
-    };
+    let mut client = connect()
+        .inspect_err(|e| eprintln!("aurelia-input: no session: {e}"))
+        .ok();
+    let backend = client
+        .as_mut()
+        .and_then(|c| c.call("status", json!({})).ok())
+        .map(|s| s["input_backend"].clone());
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args);
+    if backend.is_some_and(|b| b == "steam") {
+        let ignore = std::env::var("SDL_GAMECONTROLLER_IGNORE_DEVICES").ok();
+        cmd.envs(aurelia_input::output::steam_game_env(ignore.as_deref()));
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("{program}: {e}"))?;
+    let session = json!({ "game": game, "layout": layout, "pid": child.id() });
+    if let Some(c) = client.as_mut()
+        && let Err(e) = c.call("session.start", session)
+    {
+        eprintln!("aurelia-input: no session: {e}");
+        client = None;
+    }
     let status = child.wait().map_err(|e| e.to_string())?;
     if let Some(c) = client.as_mut() {
         let _ = c.call("session.stop", json!({}));

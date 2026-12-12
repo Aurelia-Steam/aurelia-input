@@ -3,6 +3,7 @@
 //! Owns controllers, virtual devices, layouts.
 //! API: JSON-RPC over a Unix socket.
 
+mod hold;
 mod pads;
 mod server;
 
@@ -90,6 +91,8 @@ struct Slot {
     last_state: Option<Instant>,
     /// This controller's own virtual pad.
     pad: Option<VirtualPad>,
+    /// Number in the pad's name.
+    pad_index: u8,
 }
 
 fn now_secs() -> u64 {
@@ -311,9 +314,11 @@ impl Daemon {
                 Change::Added(c) => {
                     eprintln!("aurelia-input: + {} ({})", c.name, c.path);
                     let mut slot = self.new_slot();
-                    slot.pad = VirtualPad::create()
+                    let index = self.free_pad_index();
+                    slot.pad = VirtualPad::create_as(self.pads.pad_identity(index))
                         .inspect_err(|e| eprintln!("aurelia-input: virtual pad unavailable: {e}"))
                         .ok();
+                    slot.pad_index = index;
                     self.slots.insert(c.id, slot);
                     if let Some(b) = self.settings.led_brightness {
                         self.pads.set_led_brightness(c.id, b);
@@ -433,6 +438,18 @@ impl Daemon {
         }
     }
 
+    /// Lowest pad number not in use.
+    fn free_pad_index(&self) -> u8 {
+        (0..=u8::MAX)
+            .find(|i| {
+                !self
+                    .slots
+                    .values()
+                    .any(|s| s.pad.is_some() && s.pad_index == *i)
+            })
+            .unwrap_or(u8::MAX)
+    }
+
     fn new_slot(&self) -> Slot {
         let tuned = |config: &ControllerConfig| {
             let mut engine = Engine::new(config.clone());
@@ -445,6 +462,7 @@ impl Daemon {
             held: BTreeSet::new(),
             last_state: None,
             pad: None,
+            pad_index: 0,
         }
     }
 
@@ -686,6 +704,7 @@ impl Daemon {
             "virtual_devices": self.desktop.is_some(),
             "virtual_pads": self.slots.values().filter(|s| s.pad.is_some()).count(),
             "input_backend": self.pads.backend(),
+            "held_hidraw": self.pads.held(),
             "store": self.store.root(),
             "build": crate::BUILD,
         })

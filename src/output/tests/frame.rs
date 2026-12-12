@@ -52,3 +52,13 @@ fn own_pad_is_recognised() {
     // A real Xbox 360 pad.
     assert!(!is_virtual(VENDOR, PRODUCT, 0x0110));
 }
+
+#[test]
+fn steam_identity_matches_steam() {
+    let steam = PadIdentity::Steam(0);
+    assert_eq!(steam.name(), "Microsoft X-Box 360 pad 0");
+    assert_eq!(steam.ids(), (0x28de, 0x11ff, 1));
+    assert_eq!(steam.stick_min(), -32767);
+    assert!(is_virtual(0x28de, 0x11ff, 1));
+    assert_eq!(PadIdentity::Aurelia.ids(), (VENDOR, PRODUCT, VERSION));
+}

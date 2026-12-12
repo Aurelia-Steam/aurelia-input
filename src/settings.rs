@@ -54,6 +54,8 @@ pub enum InputBackend {
     Sdl,
     /// hid-steam's evdev devices, grabbed.
     Evdev,
+    /// SDL, registered exactly like Steam.
+    Steam,
 }
 
 /// Everything users can tune.

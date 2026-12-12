@@ -67,9 +67,67 @@ pub const PRODUCT: u16 = 0x028e;
 /// Marks our own virtual pad.
 pub const VERSION: u16 = 0xa11e;
 
-/// Is this device our pad?
+/// Steam Virtual Gamepad ids.
+pub const STEAM_VENDOR: u16 = 0x28de;
+pub const STEAM_PRODUCT: u16 = 0x11ff;
+pub const STEAM_VERSION: u16 = 1;
+
+/// How a virtual pad presents itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PadIdentity {
+    /// Xbox 360 ids, our name.
+    Aurelia,
+    /// Exactly like Steam's, numbered.
+    Steam(u8),
+}
+
+impl PadIdentity {
+    /// Device name apps see.
+    pub fn name(self) -> String {
+        match self {
+            Self::Aurelia => "Aurelia Virtual Gamepad".into(),
+            Self::Steam(n) => format!("Microsoft X-Box 360 pad {n}"),
+        }
+    }
+
+    /// Vendor, product, version.
+    pub fn ids(self) -> (u16, u16, u16) {
+        match self {
+            Self::Aurelia => (VENDOR, PRODUCT, VERSION),
+            Self::Steam(_) => (STEAM_VENDOR, STEAM_PRODUCT, STEAM_VERSION),
+        }
+    }
+
+    /// Steam's sticks are symmetric.
+    pub fn stick_min(self) -> i32 {
+        match self {
+            Self::Aurelia => STICK_MIN,
+            Self::Steam(_) => -STICK_MAX,
+        }
+    }
+}
+
+/// Game env: SDL sees Steam pads.
+pub fn steam_game_env(ignore: Option<&str>) -> [(&'static str, String); 2] {
+    let tritons = crate::device::hidsteam::TRITON_PRODUCTS
+        .iter()
+        .map(|p| format!("0x28DE/0x{p:04X}"));
+    let list: Vec<String> = ignore
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .into_iter()
+        .chain(tritons)
+        .collect();
+    [
+        ("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD", "1".into()),
+        ("SDL_GAMECONTROLLER_IGNORE_DEVICES", list.join(",")),
+    ]
+}
+
+/// Ours, or any Steam virtual pad?
 pub fn is_virtual(vendor: u16, product: u16, version: u16) -> bool {
     (vendor, product, version) == (VENDOR, PRODUCT, VERSION)
+        || (vendor, product) == (STEAM_VENDOR, STEAM_PRODUCT)
 }
 
 /// One evdev event.

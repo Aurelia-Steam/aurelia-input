@@ -6,6 +6,8 @@ use crate::mode::Mode;
 use crate::pad::PadState;
 use crate::settings::InputBackend;
 
+use super::hold::HidrawHold;
+
 /// SDL, or hid-steam plus SDL.
 pub struct Pads {
     backend: InputBackend,
@@ -13,6 +15,8 @@ pub struct Pads {
     sdl: Option<Controllers>,
     /// Tritons, evdev backend only.
     evdev: Option<EvdevControllers>,
+    /// Puck interfaces, steam backend only.
+    hold: Option<HidrawHold>,
 }
 
 impl Pads {
@@ -23,6 +27,13 @@ impl Pads {
                 backend,
                 sdl: Some(Controllers::init()?),
                 evdev: None,
+                hold: None,
+            }),
+            InputBackend::Steam => Ok(Self {
+                backend,
+                sdl: Some(Controllers::init()?),
+                evdev: None,
+                hold: Some(HidrawHold::default()),
             }),
             InputBackend::Evdev => {
                 // SDL must not touch Tritons.
@@ -33,6 +44,7 @@ impl Pads {
                     backend,
                     sdl,
                     evdev: Some(EvdevControllers::init()?),
+                    hold: None,
                 })
             }
         }
@@ -40,6 +52,23 @@ impl Pads {
 
     pub fn backend(&self) -> InputBackend {
         self.backend
+    }
+
+    /// Virtual pad identity for this backend.
+    pub fn pad_identity(&self, index: u8) -> crate::output::PadIdentity {
+        match self.backend {
+            InputBackend::Steam => crate::output::PadIdentity::Steam(index),
+            _ => crate::output::PadIdentity::Aurelia,
+        }
+    }
+
+    /// Hidraw nodes held, steam backend.
+    pub fn held(&self) -> Vec<String> {
+        self.hold
+            .iter()
+            .flat_map(|h| h.held())
+            .map(|p| p.display().to_string())
+            .collect()
     }
 
     fn on_evdev(&self, id: u32) -> bool {
@@ -59,6 +88,9 @@ impl Pads {
 
     pub fn update(&mut self) -> Vec<Change> {
         let mut changes = Vec::new();
+        if let Some(hold) = self.hold.as_mut() {
+            hold.refresh();
+        }
         if let Some(evdev) = self.evdev.as_mut() {
             changes.extend(evdev.update());
         }
