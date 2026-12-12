@@ -11,11 +11,10 @@ use ksni::menu::{MenuItem, RadioGroup, RadioItem, StandardItem};
 use notify_rust::{Hint, Notification, Timeout};
 
 use crate::mode::Mode;
+use crate::settings::Popup;
 
 /// Name in tray and popups.
 pub const APP_NAME: &str = "Aurelia Input";
-/// Popup display time.
-pub const POPUP_MS: u32 = 4000;
 
 /// Logo pixmaps; see tools/tray_icons.sh.
 const LOGOS: [(usize, &[u8]); 4] = [
@@ -78,6 +77,7 @@ pub fn popup_text(mode: Mode) -> String {
 struct Icon {
     mode: Mode,
     controllers: Vec<String>,
+    detail: Option<String>,
     requests: Sender<Request>,
 }
 
@@ -111,13 +111,17 @@ impl ksni::Tray for Icon {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let selected = Mode::ALL.iter().position(|&m| m == self.mode);
-        vec![
+        let info = |label: String| -> MenuItem<Self> {
             StandardItem {
-                label: controller_status(&self.controllers),
+                label,
                 enabled: false,
                 ..Default::default()
             }
-            .into(),
+            .into()
+        };
+        let mut items = vec![info(controller_status(&self.controllers))];
+        items.extend(self.detail.clone().map(info));
+        items.extend([
             MenuItem::Separator,
             RadioGroup {
                 selected: selected.unwrap_or(0),
@@ -144,7 +148,8 @@ impl ksni::Tray for Icon {
                 ..Default::default()
             }
             .into(),
-        ]
+        ]);
+        items
     }
 }
 
@@ -152,7 +157,8 @@ impl ksni::Tray for Icon {
 pub struct Tray {
     handle: Handle<Icon>,
     requests: Receiver<Request>,
-    popups: Sender<Mode>,
+    popups: Sender<(Mode, u32)>,
+    popup: Popup,
     controllers: Vec<String>,
 }
 
@@ -163,6 +169,7 @@ impl Tray {
         let icon = Icon {
             mode,
             controllers: Vec::new(),
+            detail: None,
             requests: sender,
         };
         let handle = icon.spawn().map_err(|e| format!("tray: {e}"))?;
@@ -175,6 +182,7 @@ impl Tray {
             handle,
             requests,
             popups,
+            popup: Popup::default(),
             controllers: Vec::new(),
         })
     }
@@ -182,7 +190,19 @@ impl Tray {
     /// Update icon and show popup.
     pub fn set_mode(&self, mode: Mode) {
         self.handle.update(|icon| icon.mode = mode);
-        let _ = self.popups.send(mode);
+        if self.popup.enabled {
+            let _ = self.popups.send((mode, self.popup.ms));
+        }
+    }
+
+    /// Popup settings from settings.
+    pub fn set_popup(&mut self, popup: Popup) {
+        self.popup = popup;
+    }
+
+    /// Extra menu line, e.g. layout.
+    pub fn set_detail(&self, detail: Option<String>) {
+        self.handle.update(|icon| icon.detail = detail);
     }
 
     /// Update names when they change.
@@ -206,9 +226,9 @@ impl Drop for Tray {
 }
 
 /// Shows popups, closing the last.
-fn popup_loop(modes: Receiver<Mode>) {
+fn popup_loop(modes: Receiver<(Mode, u32)>) {
     let mut last: Option<notify_rust::NotificationHandle> = None;
-    for mode in modes {
+    for (mode, ms) in modes {
         // Replacing an expired popup shows nothing.
         if let Some(old) = last.take() {
             old.close();
@@ -219,7 +239,7 @@ fn popup_loop(modes: Receiver<Mode>) {
             .appname(APP_NAME)
             .summary(&summary)
             .icon(mode.icon_name())
-            .timeout(Timeout::Milliseconds(POPUP_MS))
+            .timeout(Timeout::Milliseconds(ms))
             .hint(Hint::Transient(true));
         match popup.show() {
             Ok(shown) => last = Some(shown),

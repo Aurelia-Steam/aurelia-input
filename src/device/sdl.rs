@@ -24,9 +24,8 @@ use sdl3_sys::sensor::{SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO, SDL_SensorType};
 use sdl3_sys::stdinc::SDL_free;
 
 use super::{
-    CHIME_CLICK_MICROS, CHIME_DESKTOP_HZ, CHIME_GAMEPAD_HZ, CHIME_GAP_MS, SDL_BUTTON_COUNT, Sweep,
-    Tone, chime_report, pad_from_raw, pulse_micros, pulse_report, sweep_report, tone_report,
-    touch_from_sdl,
+    CLICK_PULSE_MICROS, Chime, SDL_BUTTON_COUNT, Sweep, Tone, pad_from_raw, pulse_micros,
+    pulse_report, sweep_report, tone_report, touch_from_sdl,
 };
 use crate::engine::{Haptic, PadSide};
 use crate::mode::Mode;
@@ -71,6 +70,8 @@ struct Open {
 /// All controllers SDL can see.
 pub struct Controllers {
     open: Vec<Open>,
+    chime: Chime,
+    click_micros: u16,
 }
 
 /// SDL's last error message.
@@ -106,7 +107,11 @@ impl Controllers {
             SDL_SetJoystickEventsEnabled(false);
             SDL_SetGamepadEventsEnabled(false);
         }
-        Ok(Self { open: Vec::new() })
+        Ok(Self {
+            open: Vec::new(),
+            chime: Chime::default(),
+            click_micros: CLICK_PULSE_MICROS,
+        })
     }
 
     /// Refresh devices and their state.
@@ -202,9 +207,22 @@ impl Controllers {
             .collect()
     }
 
+    /// Mode switch sound from settings.
+    pub fn set_chime(&mut self, chime: Chime) {
+        self.chime = chime;
+    }
+
+    /// Trackpad click pulse length.
+    pub fn set_click_micros(&mut self, micros: u16) {
+        self.click_micros = micros;
+    }
+
     /// Trackpad haptic tick, Steam intensity.
     pub fn haptic(&self, id: u32, haptic: Haptic) -> bool {
-        let on = pulse_micros(haptic.intensity);
+        let on = match haptic.intensity {
+            level if level >= crate::engine::CLICK_HAPTIC_INTENSITY => self.click_micros,
+            level => pulse_micros(level),
+        };
         on != 0 && self.pulse(id, haptic.side, on, 0, 1)
     }
 
@@ -230,16 +248,17 @@ impl Controllers {
 
     /// Click, then a mode beep.
     pub fn mode_chime(&self, id: u32, mode: Mode) -> bool {
+        let chime = self.chime;
         let Some(open) = self.open.iter().find(|o| o.info.id == id) else {
             return false;
         };
-        let left = self.pulse(id, PadSide::Left, CHIME_CLICK_MICROS, 0, 1);
-        let right = self.pulse(id, PadSide::Right, CHIME_CLICK_MICROS, 0, 1);
-        let due = Instant::now() + Duration::from_millis(CHIME_GAP_MS);
-        let report = match mode {
-            Mode::Desktop => chime_report(CHIME_DESKTOP_HZ),
-            Mode::Gamepad => chime_report(CHIME_GAMEPAD_HZ),
-        };
+        if !chime.enabled {
+            return false;
+        }
+        let left = self.pulse(id, PadSide::Left, chime.click_micros, 0, 1);
+        let right = self.pulse(id, PadSide::Right, chime.click_micros, 0, 1);
+        let due = Instant::now() + Duration::from_millis(chime.gap_ms.into());
+        let report = chime.report(chime.hz(mode));
         open.pending.set(Some((due, report.to_vec())));
         left || right
     }

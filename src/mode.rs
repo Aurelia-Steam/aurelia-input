@@ -8,8 +8,10 @@ pub const HOLD_SECONDS: f32 = 1.0;
 pub const TAP_SECONDS: f32 = 0.05;
 
 /// What the controller drives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Mode {
+    #[default]
     /// Virtual pad for games.
     Gamepad,
     /// Keyboard and mouse.
@@ -49,6 +51,8 @@ impl Mode {
 pub struct ModeSwitch {
     button: Button,
     mode: Mode,
+    /// Hold time that switches.
+    hold: f32,
     held: f32,
     fired: bool,
     tap_left: f32,
@@ -64,6 +68,7 @@ impl ModeSwitch {
         Self {
             button,
             mode,
+            hold: HOLD_SECONDS,
             held: 0.0,
             fired: false,
             tap_left: 0.0,
@@ -72,6 +77,11 @@ impl ModeSwitch {
 
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    /// Hold time from settings.
+    pub fn set_hold_seconds(&mut self, seconds: f32) {
+        self.hold = seconds.max(TAP_SECONDS);
     }
 
     /// Set mode from elsewhere, e.g. tray.
@@ -87,7 +97,7 @@ impl ModeSwitch {
         let mut switched = None;
         if pad.pressed(self.button) {
             self.held += seconds;
-            if !self.fired && self.held >= HOLD_SECONDS {
+            if !self.fired && self.held >= self.hold {
                 self.fired = true;
                 self.mode = self.mode.toggled();
                 switched = Some(self.mode);

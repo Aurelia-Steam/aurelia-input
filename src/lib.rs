@@ -13,6 +13,7 @@ pub mod mode;
 pub mod output;
 pub mod pad;
 pub mod schema;
+pub mod settings;
 #[cfg(all(feature = "tray", target_os = "linux"))]
 pub mod tray;
 

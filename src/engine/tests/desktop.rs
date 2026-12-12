@@ -195,3 +195,18 @@ fn scrollwheel_ignores_centre_and_wraps() {
     e.update(&left_at(-3.1));
     assert_eq!(e.output().wheel, 0);
 }
+
+#[test]
+fn tuning_overrides_deadzone() {
+    let mut e = desktop();
+    e.set_frame_seconds(1.0);
+    e.set_tuning(Tuning {
+        stick_mouse_deadzone: 0.6,
+        ..Tuning::default()
+    });
+    e.update(&PadState {
+        left_stick: Stick { x: 0.5, y: 0.0 },
+        ..PadState::default()
+    });
+    assert_eq!(e.output().mouse, (0.0, 0.0));
+}

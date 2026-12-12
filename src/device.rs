@@ -85,7 +85,7 @@ pub fn sweep_report(sweep: Sweep) -> [u8; 9] {
     ]
 }
 
-/// Valve: 1 left, 2 right, 3 both.
+/// 1 left, 2 right, 3 both.
 fn side_byte(side: crate::engine::PadSide) -> u8 {
     match side {
         crate::engine::PadSide::Left => 1,
@@ -147,15 +147,64 @@ pub const CHIME_LFO_HZ: u16 = 988;
 /// Chime LFO depth.
 pub const CHIME_LFO_DEPTH: u8 = 40;
 
-/// Chime beep, both pads.
+/// Mode switch sound, backed by settings.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Chime {
+    pub enabled: bool,
+    /// Click before the beep.
+    pub click_micros: u16,
+    /// Pause between click and beep.
+    pub gap_ms: u16,
+    pub desktop_hz: u16,
+    pub gamepad_hz: u16,
+    pub duration_ms: u16,
+    /// Gain; 0 is full scale.
+    pub gain_db: i8,
+    pub lfo_hz: u16,
+    pub lfo_depth: u8,
+}
+
+impl Default for Chime {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            click_micros: CHIME_CLICK_MICROS,
+            gap_ms: CHIME_GAP_MS as u16,
+            desktop_hz: CHIME_DESKTOP_HZ,
+            gamepad_hz: CHIME_GAMEPAD_HZ,
+            duration_ms: CHIME_MS,
+            gain_db: CHIME_GAIN_DB,
+            lfo_hz: CHIME_LFO_HZ,
+            lfo_depth: CHIME_LFO_DEPTH,
+        }
+    }
+}
+
+impl Chime {
+    /// Beep pitch for a mode.
+    pub fn hz(&self, mode: crate::mode::Mode) -> u16 {
+        match mode {
+            crate::mode::Mode::Desktop => self.desktop_hz,
+            crate::mode::Mode::Gamepad => self.gamepad_hz,
+        }
+    }
+
+    /// Beep report, both pads.
+    pub fn report(&self, hz: u16) -> [u8; 10] {
+        tone_report(Tone {
+            gain_db: self.gain_db,
+            hz,
+            duration_ms: self.duration_ms,
+            lfo_hz: self.lfo_hz,
+            lfo_depth: self.lfo_depth,
+        })
+    }
+}
+
+/// Default chime beep, both pads.
 pub fn chime_report(hz: u16) -> [u8; 10] {
-    tone_report(Tone {
-        gain_db: CHIME_GAIN_DB,
-        hz,
-        duration_ms: CHIME_MS,
-        lfo_hz: CHIME_LFO_HZ,
-        lfo_depth: CHIME_LFO_DEPTH,
-    })
+    Chime::default().report(hz)
 }
 
 /// Triton haptic pulse output report.

@@ -22,6 +22,57 @@ const DEFAULT_HAPTIC_INTENSITY: u8 = 2;
 /// Click level, above Steam's 0–3.
 pub const CLICK_HAPTIC_INTENSITY: u8 = 4;
 
+/// Feel knobs, backed by settings.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Tuning {
+    /// Stick mouse ignores this deflection.
+    pub stick_mouse_deadzone: f32,
+    /// Trackpad travel per haptic tick.
+    pub haptic_tick_distance: f32,
+    /// Scrollwheel step, degrees.
+    pub scroll_step_degrees: f32,
+    /// Stick mouse speed, pixels per second.
+    pub stick_pixels_per_second: f32,
+    /// Trackpad pixels per unit swipe.
+    pub pad_pixels: f32,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Self {
+            stick_mouse_deadzone: STICK_MOUSE_DEADZONE,
+            haptic_tick_distance: HAPTIC_TICK_DISTANCE,
+            scroll_step_degrees: SCROLL_STEP.to_degrees(),
+            stick_pixels_per_second: STICK_PIXELS_PER_SECOND,
+            pad_pixels: PAD_PIXELS,
+        }
+    }
+}
+
+impl Tuning {
+    /// Out-of-range knobs, by name.
+    pub fn problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut want = |name: &str, v: f32, lo: f32, hi: f32| {
+            if !(lo..=hi).contains(&v) {
+                out.push(format!("{name} must be {lo}..{hi}"));
+            }
+        };
+        want("stick_mouse_deadzone", self.stick_mouse_deadzone, 0.0, 0.9);
+        want("haptic_tick_distance", self.haptic_tick_distance, 0.01, 2.0);
+        want("scroll_step_degrees", self.scroll_step_degrees, 1.0, 180.0);
+        want(
+            "stick_pixels_per_second",
+            self.stick_pixels_per_second,
+            1.0,
+            20000.0,
+        );
+        want("pad_pixels", self.pad_pixels, 1.0, 10000.0);
+        out
+    }
+}
+
 /// Which trackpad actuator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PadSide {
@@ -58,6 +109,7 @@ pub(crate) struct Frame<'a> {
     pub pad: &'a PadState,
     pub prev: &'a PadState,
     pub seconds: f32,
+    pub tuning: &'a Tuning,
 }
 
 /// State carried between frames.
@@ -229,14 +281,15 @@ fn scrollwheel(
     }
     *slot += wrap(now.y.atan2(now.x) - before.y.atan2(before.x));
     let intensity = haptic_intensity(group);
-    while slot.abs() >= SCROLL_STEP {
+    let step = frame.tuning.scroll_step_degrees.to_radians();
+    while slot.abs() >= step {
         // Y up: clockwise lowers angle.
         let input = if *slot < 0.0 {
             "scroll_clockwise"
         } else {
             "scroll_counterclockwise"
         };
-        *slot -= SCROLL_STEP.copysign(*slot);
+        *slot -= step.copysign(*slot);
         out.wheel += wheel_steps(group, input);
         if intensity > 0 {
             out.haptics.push(Haptic { side, intensity });
@@ -266,12 +319,12 @@ fn wheel_steps(group: &Group, input: &str) -> i32 {
 }
 
 /// Drop tiny deflection, rescale rest.
-fn stick_deadzone((x, y): (f32, f32)) -> (f32, f32) {
+fn stick_deadzone((x, y): (f32, f32), deadzone: f32) -> (f32, f32) {
     let magnitude = x.hypot(y);
-    if magnitude <= STICK_MOUSE_DEADZONE {
+    if magnitude <= deadzone {
         return (0.0, 0.0);
     }
-    let scaled = (magnitude - STICK_MOUSE_DEADZONE) / (1.0 - STICK_MOUSE_DEADZONE);
+    let scaled = (magnitude - deadzone) / (1.0 - deadzone);
     (x / magnitude * scaled, y / magnitude * scaled)
 }
 
@@ -345,14 +398,15 @@ pub(crate) fn apply(
                 return;
             }
             let (dx, dy) = (now.x - before.x, now.y - before.y);
-            let scale = PAD_PIXELS * sensitivity(group);
+            let scale = frame.tuning.pad_pixels * sensitivity(group);
             // Mouse Y grows downward.
             out.mouse.0 += dx * scale;
             out.mouse.1 -= dy * scale;
             *slot += dx.hypot(dy);
             let intensity = haptic_intensity(group);
-            if *slot >= HAPTIC_TICK_DISTANCE {
-                *slot %= HAPTIC_TICK_DISTANCE;
+            let tick = frame.tuning.haptic_tick_distance;
+            if *slot >= tick {
+                *slot %= tick;
                 if intensity > 0 {
                     out.haptics.push(Haptic { side, intensity });
                 }
@@ -363,8 +417,8 @@ pub(crate) fn apply(
             let Some(value) = source::analog(pad, source_name, group) else {
                 return;
             };
-            let (x, y) = stick_deadzone(value);
-            let speed = STICK_PIXELS_PER_SECOND * sensitivity(group) * frame.seconds;
+            let (x, y) = stick_deadzone(value, frame.tuning.stick_mouse_deadzone);
+            let speed = frame.tuning.stick_pixels_per_second * sensitivity(group) * frame.seconds;
             out.mouse.0 += x * speed;
             out.mouse.1 -= y * speed;
         }

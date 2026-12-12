@@ -5,7 +5,7 @@ mod source;
 
 pub use emulate::{
     CLICK_HAPTIC_INTENSITY, HAPTIC_TICK_DISTANCE, Haptic, Output, PAD_PIXELS, PadSide, SCROLL_STEP,
-    STICK_MOUSE_DEADZONE, STICK_PIXELS_PER_SECOND,
+    STICK_MOUSE_DEADZONE, STICK_PIXELS_PER_SECOND, Tuning,
 };
 
 use std::collections::HashMap;
@@ -115,6 +115,7 @@ pub struct Engine {
     carry: emulate::Carry,
     /// Time per update.
     frame_seconds: f32,
+    tuning: Tuning,
 }
 
 impl Engine {
@@ -155,6 +156,7 @@ impl Engine {
             held_wheel: Vec::new(),
             carry: emulate::Carry::default(),
             frame_seconds: DEFAULT_FRAME_SECONDS,
+            tuning: Tuning::default(),
         }
     }
 
@@ -232,6 +234,15 @@ impl Engine {
     }
 
     /// Seconds between updates, for speeds.
+    /// Feel knobs for emulation.
+    pub fn set_tuning(&mut self, tuning: Tuning) {
+        self.tuning = tuning;
+    }
+
+    pub fn tuning(&self) -> &Tuning {
+        &self.tuning
+    }
+
     pub fn set_frame_seconds(&mut self, seconds: f32) {
         self.frame_seconds = seconds.max(0.0);
     }
@@ -316,6 +327,7 @@ impl Engine {
                 pad,
                 prev: &self.prev,
                 seconds: self.frame_seconds,
+                tuning: &self.tuning,
             };
             emulate::apply(
                 &mut self.output,
