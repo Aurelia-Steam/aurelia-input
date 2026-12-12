@@ -12,7 +12,7 @@ pub const STICK_PIXELS_PER_SECOND: f32 = 1200.0;
 /// Stick mouse ignores this deflection.
 pub const STICK_MOUSE_DEADZONE: f32 = 0.01;
 /// Scrollwheel rotation per step, radians.
-pub const SCROLL_STEP: f32 = std::f32::consts::PI / 6.0;
+pub const SCROLL_STEP: f32 = std::f32::consts::PI / 12.0;
 /// Ignore angle near pad centre.
 const SCROLL_MIN_RADIUS: f32 = 0.3;
 /// Trackpad travel per haptic tick.
