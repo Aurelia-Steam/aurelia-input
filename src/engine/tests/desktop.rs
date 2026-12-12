@@ -73,3 +73,46 @@ fn stick_mouse_scales_with_frame_time() {
     assert!((dx - STICK_PIXELS_PER_SECOND * 0.5).abs() < 1e-3, "{dx}");
     assert_eq!(dy, 0.0);
 }
+
+#[test]
+fn stick_mouse_has_one_percent_deadzone() {
+    let mut e = desktop();
+    e.set_frame_seconds(1.0);
+    let pad = |x| PadState {
+        left_stick: Stick { x, y: 0.0 },
+        ..PadState::default()
+    };
+    e.update(&pad(STICK_MOUSE_DEADZONE));
+    assert_eq!(e.output().mouse, (0.0, 0.0));
+    e.update(&pad(0.5));
+    let expected = (0.5 - STICK_MOUSE_DEADZONE) / (1.0 - STICK_MOUSE_DEADZONE);
+    let dx = e.output().mouse.0 / STICK_PIXELS_PER_SECOND;
+    assert!((dx - expected).abs() < 1e-4, "{dx}");
+}
+
+#[test]
+fn trackpad_ticks_haptics_by_distance() {
+    let mut e = desktop();
+    e.update(&touching(0.0, 0.0));
+    let step = HAPTIC_TICK_DISTANCE * 0.6;
+    e.update(&touching(step, 0.0));
+    assert!(e.output().haptics.is_empty());
+    e.update(&touching(step * 2.0, 0.0));
+    let tick = Haptic {
+        side: PadSide::Right,
+        intensity: 2,
+    };
+    assert_eq!(e.output().haptics, [tick]);
+}
+
+#[test]
+fn lifting_finger_resets_haptic_travel() {
+    let mut e = desktop();
+    let step = HAPTIC_TICK_DISTANCE * 0.6;
+    e.update(&touching(0.0, 0.0));
+    e.update(&touching(step, 0.0));
+    e.update(&PadState::default());
+    e.update(&touching(0.0, 0.0));
+    e.update(&touching(step, 0.0));
+    assert!(e.output().haptics.is_empty());
+}

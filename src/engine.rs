@@ -3,7 +3,10 @@
 mod emulate;
 mod source;
 
-pub use emulate::{Output, PAD_PIXELS, STICK_PIXELS_PER_SECOND};
+pub use emulate::{
+    HAPTIC_TICK_DISTANCE, Haptic, Output, PAD_PIXELS, PadSide, STICK_MOUSE_DEADZONE,
+    STICK_PIXELS_PER_SECOND,
+};
 
 use std::collections::HashMap;
 
@@ -109,6 +112,7 @@ pub struct Engine {
     prev: PadState,
     /// Wheel bindings held last frame.
     held_wheel: emulate::Held,
+    carry: emulate::Carry,
     /// Time per update.
     frame_seconds: f32,
 }
@@ -149,6 +153,7 @@ impl Engine {
             output: Output::default(),
             prev: PadState::default(),
             held_wheel: Vec::new(),
+            carry: emulate::Carry::default(),
             frame_seconds: DEFAULT_FRAME_SECONDS,
         }
     }
@@ -312,7 +317,14 @@ impl Engine {
                 prev: &self.prev,
                 seconds: self.frame_seconds,
             };
-            emulate::apply(&mut self.output, &mut held, &frame, source_name, group);
+            emulate::apply(
+                &mut self.output,
+                &mut held,
+                &mut self.carry,
+                &frame,
+                source_name,
+                group,
+            );
             eval_digital(
                 &self.digital_names,
                 &mut self.digital,

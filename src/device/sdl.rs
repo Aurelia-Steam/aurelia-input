@@ -8,8 +8,8 @@ use sdl3_sys::gamepad::{
     SDL_GetGamepadAxis, SDL_GetGamepadButton, SDL_GetGamepadName, SDL_GetGamepadProduct,
     SDL_GetGamepadProductVersion, SDL_GetGamepadSensorData, SDL_GetGamepadTouchpadFinger,
     SDL_GetGamepadVendor, SDL_GetGamepads, SDL_GetNumGamepadTouchpads, SDL_OpenGamepad,
-    SDL_RumbleGamepad, SDL_SetGamepadEventsEnabled, SDL_SetGamepadSensorEnabled,
-    SDL_UpdateGamepads,
+    SDL_RumbleGamepad, SDL_SendGamepadEffect, SDL_SetGamepadEventsEnabled,
+    SDL_SetGamepadSensorEnabled, SDL_UpdateGamepads,
 };
 use sdl3_sys::hints::{
     SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, SDL_HINT_NO_SIGNAL_HANDLERS, SDL_SetHint,
@@ -19,8 +19,12 @@ use sdl3_sys::joystick::{SDL_JoystickID, SDL_SetJoystickEventsEnabled};
 use sdl3_sys::sensor::{SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO, SDL_SensorType};
 use sdl3_sys::stdinc::SDL_free;
 
-use super::{SDL_BUTTON_COUNT, pad_from_raw, touch_from_sdl};
+use super::{
+    SDL_BUTTON_COUNT, pad_from_raw, pulse_micros, pulse_report, tick_rumble, touch_from_sdl,
+};
+use crate::engine::{Haptic, PadSide};
 use crate::pad::{Motion, PadState, Touch};
+use std::cell::Cell;
 
 /// One connected controller.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +50,8 @@ pub enum Change {
 struct Open {
     info: ControllerInfo,
     handle: *mut SDL_Gamepad,
+    /// Raw pulses rejected once.
+    no_pulse: Cell<bool>,
 }
 
 /// All controllers SDL can see.
@@ -53,7 +59,8 @@ pub struct Controllers {
     open: Vec<Open>,
 }
 
-fn sdl_error() -> String {
+/// SDL's last error message.
+pub fn sdl_error() -> String {
     // SAFETY: SDL returns a valid string.
     unsafe { text(SDL_GetError()) }
 }
@@ -123,7 +130,11 @@ impl Controllers {
                 }
             };
             changes.push(Change::Added(info.clone()));
-            self.open.push(Open { info, handle });
+            self.open.push(Open {
+                info,
+                handle,
+                no_pulse: Cell::new(false),
+            });
         }
         changes
     }
@@ -162,6 +173,35 @@ impl Controllers {
             // SAFETY: handle stays open here.
             .filter(|&c| unsafe { SDL_GetGamepadButton(open.handle, SDL_GamepadButton(c)) })
             .collect()
+    }
+
+    /// Trackpad haptic tick, Steam intensity.
+    pub fn haptic(&self, id: u32, haptic: Haptic) -> bool {
+        let Some(open) = self.open.iter().find(|o| o.info.id == id) else {
+            return false;
+        };
+        let on = pulse_micros(haptic.intensity);
+        if on == 0 {
+            return false;
+        }
+        if !open.no_pulse.get() {
+            let report = pulse_report(haptic.side, on, 0, 1);
+            // SAFETY: handle open; buffer outlives call.
+            let sent = unsafe {
+                SDL_SendGamepadEffect(open.handle, report.as_ptr().cast(), report.len() as i32)
+            };
+            if sent {
+                return true;
+            }
+            // SDL 3.4 lacks Triton pulses.
+            open.no_pulse.set(true);
+        }
+        let (strength, ms) = tick_rumble(haptic.intensity);
+        let (low, high) = match haptic.side {
+            PadSide::Left => (strength, 0.0),
+            PadSide::Right => (0.0, strength),
+        };
+        self.rumble(id, low, high, ms)
     }
 
     /// Rumble both motors, 0 to 1.

@@ -1,10 +1,12 @@
 //! Print controller input, optionally mapped.
 //!
-//! Usage: probe [--motion] [--virtual] [config.vdf [set]]
+//! Usage: probe [flags] [config.vdf [set]]
+//! Flags: --motion --virtual --pulse-test
 
 use std::time::{Duration, Instant};
 
 use aurelia_input::device::{Change, Controllers};
+use aurelia_input::engine::{Haptic, PadSide};
 use aurelia_input::output::{Rumble, is_virtual};
 use aurelia_input::{ControllerConfig, Engine, Output, PadState, Stick, Touch};
 
@@ -15,6 +17,7 @@ fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let show_motion = args.iter().any(|a| a == "--motion");
     let want_virtual = args.iter().any(|a| a == "--virtual");
+    let pulse_test = args.iter().any(|a| a == "--pulse-test");
     args.retain(|a| !a.starts_with("--"));
     let mut devices = want_virtual.then(open_virtual).flatten();
     let mut mapped = args.first().map(|path| {
@@ -50,6 +53,9 @@ fn main() {
                         c.name, c.vendor, c.product, c.id, c.touchpads, c.motion
                     );
                     pads.rumble(c.id, 0.5, 0.5, 200);
+                    if pulse_test {
+                        run_pulse_test(&pads, c.id);
+                    }
                 }
                 Change::Removed(id) => println!("- id {id}"),
             }
@@ -65,6 +71,9 @@ fn main() {
             if let Some(engine) = mapped.as_mut() {
                 engine.set_frame_seconds(seconds);
                 engine.update(&pad);
+                for &h in &engine.output().haptics {
+                    pads.haptic(id, h);
+                }
                 let out = describe_output(engine.output());
                 if out != last_output {
                     println!("   emulated: {out}");
@@ -151,6 +160,24 @@ fn send(devices: &mut Virtual, out: &Output) -> Option<Rumble> {
 #[cfg(not(all(feature = "uinput", target_os = "linux")))]
 fn send(_: &mut Virtual, _: &Output) -> Option<Rumble> {
     None
+}
+
+/// Buzz left pad, then right.
+fn run_pulse_test(pads: &Controllers, id: u32) {
+    for side in [PadSide::Left, PadSide::Right] {
+        let sent = (0..15)
+            .filter(|_| {
+                let ok = pads.haptic(id, Haptic { side, intensity: 3 });
+                std::thread::sleep(Duration::from_millis(40));
+                ok
+            })
+            .count();
+        println!("   pulse test: {side:?} pad, {sent}/15 sent");
+        if sent == 0 {
+            println!("   SDL: {}", aurelia_input::device::sdl_error());
+        }
+        std::thread::sleep(Duration::from_millis(700));
+    }
 }
 
 fn describe_output(out: &Output) -> String {

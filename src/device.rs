@@ -3,7 +3,7 @@
 #[cfg(feature = "sdl")]
 mod sdl;
 #[cfg(feature = "sdl")]
-pub use sdl::{Change, ControllerInfo, Controllers};
+pub use sdl::{Change, ControllerInfo, Controllers, sdl_error};
 
 use crate::pad::{Button, PadState, Stick, Touch};
 
@@ -50,6 +50,42 @@ pub fn touch_from_sdl(down: bool, x: f32, y: f32) -> Touch {
         x: (x * 2.0 - 1.0).clamp(-1.0, 1.0),
         y: (1.0 - y * 2.0).clamp(-1.0, 1.0),
     }
+}
+
+/// Triton haptic pulse output report.
+pub const HAPTIC_PULSE_REPORT: u8 = 0x81;
+
+/// Pulse length per Steam intensity.
+pub fn pulse_micros(intensity: u8) -> u16 {
+    match intensity {
+        0 => 0,
+        1 => 80,
+        2 => 160,
+        _ => 300,
+    }
+}
+
+/// Rumble tick fallback: strength, ms.
+pub fn tick_rumble(intensity: u8) -> (f32, u32) {
+    match intensity {
+        0 => (0.0, 0),
+        1 => (0.25, 12),
+        2 => (0.45, 16),
+        _ => (0.7, 22),
+    }
+}
+
+/// Haptic pulse report bytes.
+pub fn pulse_report(side: crate::engine::PadSide, on_us: u16, off_us: u16, repeat: u16) -> [u8; 8] {
+    // Side as hid-steam: 0 left.
+    let side = match side {
+        crate::engine::PadSide::Left => 0,
+        crate::engine::PadSide::Right => 1,
+    };
+    let [on0, on1] = on_us.to_le_bytes();
+    let [off0, off1] = off_us.to_le_bytes();
+    let [rep0, rep1] = repeat.to_le_bytes();
+    [HAPTIC_PULSE_REPORT, side, on0, on1, off0, off1, rep0, rep1]
 }
 
 /// SDL_GamepadAxis numbers.
