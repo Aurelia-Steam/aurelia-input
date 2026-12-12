@@ -38,12 +38,25 @@ struct Group {
     only: &'static [&'static str],
 }
 
+const LEFT_STICK: Group = Group {
+    title: "Left Stick",
+    source: "joystick",
+    only: &[],
+};
+
+const FACE: Group = Group {
+    title: "Face Buttons",
+    source: "button_diamond",
+    only: &[],
+};
+
+const RIGHT_STICK: Group = Group {
+    title: "Right Stick",
+    source: "right_joystick",
+    only: &[],
+};
+
 const LEFT: &[Group] = &[
-    Group {
-        title: "Left Stick",
-        source: "joystick",
-        only: &[],
-    },
     Group {
         title: "D-Pad",
         source: "dpad",
@@ -72,16 +85,6 @@ const LEFT: &[Group] = &[
 ];
 
 const RIGHT: &[Group] = &[
-    Group {
-        title: "Face Buttons",
-        source: "button_diamond",
-        only: &[],
-    },
-    Group {
-        title: "Right Stick",
-        source: "right_joystick",
-        only: &[],
-    },
     Group {
         title: "Right Trackpad",
         source: "right_trackpad",
@@ -308,6 +311,35 @@ impl Controls {
             let gap = ui.spacing().item_spacing.x;
             let side = (ui.available_width() * 0.19).clamp(210.0, 250.0);
             let middle = (ui.available_width() - 2.0 * (side + gap)).max(300.0);
+            // Top row: sticks and face.
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui(egui::vec2(side, 0.0), |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(side);
+                        self.group(ui, &LEFT_STICK, live);
+                    });
+                });
+                ui.allocate_ui(egui::vec2(middle, 0.0), |ui| {
+                    ui.set_width(middle);
+                    let face = (side * 1.3).min(middle);
+                    ui.horizontal_top(|ui| {
+                        ui.add_space((middle - face) / 2.0);
+                        ui.allocate_ui(egui::vec2(face, 0.0), |ui| {
+                            ui.vertical(|ui| {
+                                ui.set_width(face);
+                                self.group(ui, &FACE, live);
+                            });
+                        });
+                    });
+                });
+                ui.allocate_ui(egui::vec2(side, 0.0), |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(side);
+                        self.group(ui, &RIGHT_STICK, live);
+                    });
+                });
+            });
+            ui.add_space(4.0);
             ui.horizontal_top(|ui| {
                 ui.allocate_ui(egui::vec2(side, 0.0), |ui| {
                     ui.vertical(|ui| {

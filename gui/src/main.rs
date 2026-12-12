@@ -3,6 +3,7 @@
 mod conn;
 mod controls;
 mod games;
+mod gyro;
 mod keys;
 mod pad;
 mod settings;
@@ -111,7 +112,10 @@ impl App {
                         }
                     }
                 }
-                "state" => self.live.pad = Some(e["pad"].clone()),
+                "state" => {
+                    self.live.attitude.update(&e["pad"]);
+                    self.live.pad = Some(e["pad"].clone());
+                }
                 "settings" => self.settings.set_from_event(&e["settings"]),
                 "layouts" => self.controls.refresh(&mut self.conn),
                 "mode" | "session" | "controllers" => {

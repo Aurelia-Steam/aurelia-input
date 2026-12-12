@@ -12,10 +12,10 @@ use serde_json::Value;
 use crate::theme;
 
 /// Height per unit of width.
-const ASPECT: f32 = 0.81;
+const ASPECT: f32 = 0.775;
 
 /// Room above for trigger tags.
-const TOP: f32 = 0.045;
+const TOP: f32 = 0.01;
 
 const BODY: Color32 = Color32::from_rgb(13, 15, 19);
 const LINE: Color32 = Color32::from_rgb(236, 238, 242);
@@ -130,16 +130,16 @@ pub const CONTROLS: &[Control] = &[
         Some("click"),
         "LT",
         Trigger,
-        (0.075, -0.012),
-        (0.09, 0.042),
+        (0.082, 0.062),
+        (0.075, 0.04),
     ),
     c(
         "right_trigger",
         Some("click"),
         "RT",
         Trigger,
-        (0.925, -0.012),
-        (0.09, 0.042),
+        (0.918, 0.062),
+        (0.075, 0.04),
     ),
     c(
         "switch",
@@ -311,6 +311,8 @@ pub struct Live {
     pub held: HashSet<(String, String)>,
     /// Last state event pad.
     pub pad: Option<Value>,
+    /// Orientation from motion data.
+    pub attitude: crate::gyro::Attitude,
 }
 
 impl Live {
@@ -338,20 +340,6 @@ impl Live {
             .as_ref()
             .and_then(|p| p[key].as_f64())
             .unwrap_or(0.0) as f32
-    }
-
-    /// Accel and gyro, if reported.
-    fn motion(&self) -> Option<([f32; 3], [f32; 3])> {
-        let m = self.pad.as_ref()?.get("motion")?;
-        let three = |v: &Value| -> Option<[f32; 3]> {
-            let a = v.as_array()?;
-            Some([
-                a.first()?.as_f64()? as f32,
-                a.get(1)?.as_f64()? as f32,
-                a.get(2)?.as_f64()? as f32,
-            ])
-        };
-        Some((three(&m["accel"])?, three(&m["gyro"])?))
     }
 }
 
@@ -485,64 +473,19 @@ fn dpad_cross(p: &egui::Painter, cv: &Canvas, stroke: Stroke) {
     p.add(PathShape::closed_line(outline, stroke));
 }
 
-/// Tilt from gravity, plus spin bar.
-fn gyro_box(ui: &Ui, p: &egui::Painter, cv: &Canvas, live: &Live) {
-    let rect = Rect::from_center_size(cv.at((0.5, 0.37)), cv.size((0.036, 0.055)));
-    p.rect(rect, 3.0, BODY, Stroke::new(1.0, FAINT), StrokeKind::Middle);
-    let motion = live.motion();
-    let (roll, pitch) = motion.map_or((0.0, 0.0), |([ax, ay, az], _)| (ax.atan2(ay), az.atan2(ay)));
-    let centre = rect.center() + vec2(0.0, pitch.clamp(-1.0, 1.0) * rect.height() * 0.2);
-    let half = vec2(rect.width() * 0.26, rect.height() * 0.28);
-    let (sin, cos) = (-roll).sin_cos();
-    let turn = |v: Vec2| centre + vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
-    let corners = vec![
-        turn(vec2(-half.x, -half.y)),
-        turn(vec2(half.x, -half.y)),
-        turn(vec2(half.x, half.y)),
-        turn(vec2(-half.x, half.y)),
-    ];
-    let color = if motion.is_some() {
-        theme::ACCENT
-    } else {
-        FAINT
-    };
-    p.add(PathShape::convex_polygon(
-        corners,
-        color.gamma_multiply(0.3),
-        Stroke::new(1.2, color),
-    ));
-    if let Some((_, gyro)) = motion {
-        let spin = gyro.iter().map(|g| g.abs()).fold(0.0, f32::max);
-        let fill = (spin / 6.0).clamp(0.0, 1.0);
-        let bar = Rect::from_min_size(
-            rect.left_bottom() + vec2(0.0, 3.0),
-            vec2((rect.width() * fill).max(1.0), 2.0),
-        );
-        p.rect_filled(bar, 1.0, theme::ACCENT);
+/// 3D attitude view; click recentres.
+fn gyro_view(ui: &Ui, p: &egui::Painter, cv: &Canvas, live: &Live) {
+    let rect = Rect::from_center_size(cv.at((0.5, 0.345)), cv.size((0.15, 0.15)));
+    crate::gyro::draw(p, rect, &live.attitude);
+    let resp = ui.interact(rect, ui.scope_id().with("gyro"), Sense::click());
+    if resp.clicked() {
+        live.attitude.recenter();
     }
-    let resp = ui.interact(rect, ui.scope_id().with("gyro"), Sense::hover());
-    resp.on_hover_text(if motion.is_some() {
-        "Gyro: the box tilts with the controller"
+    resp.on_hover_text(if live.attitude.seen {
+        "Gyro orientation; click to recentre"
     } else {
         "Gyro: no motion data yet"
     });
-}
-
-/// Steam logo, simplified.
-fn steam_button(p: &egui::Painter, cv: &Canvas) {
-    let o = cv.at(STEAM);
-    let r = cv.len(0.031);
-    p.circle(o, r, BODY, Stroke::new(cv.line(), LINE));
-    p.circle_stroke(
-        o + vec2(r * 0.22, -r * 0.2),
-        r * 0.28,
-        Stroke::new(1.3, LINE),
-    );
-    p.circle_filled(o + vec2(-r * 0.3, r * 0.3), r * 0.16, LINE);
-    p.line_segment(
-        [o + vec2(-r * 0.3, r * 0.3), o + vec2(r * 0.05, r * 0.02)],
-        Stroke::new(1.3, LINE),
-    );
 }
 
 /// Draw; returns the clicked control.
@@ -639,7 +582,7 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>) -> Option<Control>
                 };
                 let (x, y) = live.axis(side).unwrap_or((0.0, 0.0));
                 let cap = centre + vec2(x, -y) * r * 0.2;
-                p.circle(cap, r * 0.76, fill, Stroke::new(cv.line(), LINE));
+                p.circle(cap, r * 0.6, fill, Stroke::new(cv.line(), LINE));
             }
             Trackpad(angle) => {
                 let line = if held {
@@ -703,10 +646,10 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>) -> Option<Control>
             edge
         },
     );
-    steam_button(&p, &cv);
+    crate::gyro::steam_badge(&p, cv.at(STEAM), cv.len(0.031), BODY, LINE, cv.line());
     // Sensor dot above Steam.
     p.circle_filled(cv.at((0.5, 0.145)), 2.0, FAINT);
-    gyro_box(ui, &p, &cv, live);
+    gyro_view(ui, &p, &cv, live);
     p.text(
         cv.at((0.5, 0.745)),
         Align2::CENTER_CENTER,
