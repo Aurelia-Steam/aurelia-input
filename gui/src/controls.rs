@@ -877,7 +877,9 @@ impl Controls {
         let focused = self.focus.as_deref() == Some(g.source);
         let active = live.is_held(g.source, None)
             && (g.only.is_empty() || g.only.iter().any(|i| live.is_held(g.source, Some(i))));
-        let stroke = if active || focused {
+        let stroke = if active {
+            egui::Stroke::new(1.5, pad::ACTIVE)
+        } else if focused {
             egui::Stroke::new(1.5, theme::ACCENT)
         } else {
             ui.visuals().widgets.noninteractive.bg_stroke
@@ -1018,7 +1020,7 @@ impl Controls {
                 .unwrap_or_else(|| input_label(source, mode, input));
             let label = RichText::new(name).size(12.0);
             let label = if held {
-                label.color(theme::ACCENT).strong()
+                label.color(pad::ACTIVE).strong()
             } else {
                 label
             };

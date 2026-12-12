@@ -11,8 +11,6 @@ use serde_json::Value;
 
 use aurelia_input::kind::PadKind;
 
-use crate::theme;
-
 /// Height per unit of width.
 const ASPECT: f32 = 0.684;
 
@@ -28,6 +26,8 @@ const KEY_HOVER: Color32 = Color32::from_rgb(60, 53, 40);
 /// Selected outline, labels.
 const PICKED: Color32 = Color32::from_rgb(255, 226, 150);
 const TEXT: Color32 = Color32::from_rgb(196, 184, 160);
+/// Pressed controls; teal against gold.
+pub const ACTIVE: Color32 = Color32::from_rgb(64, 214, 200);
 
 /// Front outline, clockwise, width units.
 const SILHOUETTE: &[(f32, f32)] = &[
@@ -1156,7 +1156,7 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>, kind: PadKind) -> 
         let held = live.is_held(ctl.source, ctl.input);
         let chosen = selected == Some(ctl.source);
         let fill = if held {
-            theme::ACCENT
+            ACTIVE
         } else if resp.hovered() {
             KEY_HOVER
         } else {
@@ -1222,7 +1222,7 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>, kind: PadKind) -> 
                     let mut bar = rect.shrink(3.0);
                     bar.min.y = bar.max.y - 2.5;
                     bar.max.x = bar.min.x + bar.width() * pull;
-                    p.rect_filled(bar, 1.0, theme::ACCENT);
+                    p.rect_filled(bar, 1.0, ACTIVE);
                 }
             }
             Stick => {
@@ -1239,7 +1239,7 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>, kind: PadKind) -> 
             }
             Trackpad(angle) => {
                 let line = if held {
-                    Stroke::new(cv.line() + 1.0, PICKED)
+                    Stroke::new(cv.line() + 1.0, ACTIVE)
                 } else {
                     stroke
                 };
@@ -1255,7 +1255,7 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>, kind: PadKind) -> 
                     let v = vec2(x, -y) * rect.width() / 2.0;
                     let (sin, cos) = angle.sin_cos();
                     let dot = centre + vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
-                    p.circle_filled(dot, 6.0, theme::ACCENT);
+                    p.circle_filled(dot, 6.0, ACTIVE);
                 }
             }
         }
