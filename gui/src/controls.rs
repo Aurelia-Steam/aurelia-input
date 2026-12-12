@@ -337,7 +337,21 @@ impl Controls {
                             }
                         });
                         ui.vertical_centered(|ui| {
-                            ui.add_space(8.0);
+                            ui.add_space(4.0);
+                            let label = if self.listen {
+                                RichText::new("● Listening: press a controller button")
+                                    .color(theme::ACCENT)
+                            } else {
+                                RichText::new("Press to bind from the controller")
+                            };
+                            if ui
+                                .toggle_value(&mut self.listen, label)
+                                .on_hover_text("Click a control or press it to edit its binding.")
+                                .changed()
+                            {
+                                let _ =
+                                    conn.call("input.capture", json!({ "enabled": self.listen }));
+                            }
                             let selected = self.focus.clone();
                             if let Some(ctl) = pad::show(ui, live, selected.as_deref()) {
                                 self.focus = Some(ctl.source.to_string());
@@ -348,23 +362,7 @@ impl Controls {
                                     self.listen = prev;
                                 }
                             }
-                            ui.add_space(8.0);
-                            let label = if self.listen {
-                                RichText::new("● Listening: press a controller button")
-                                    .color(theme::ACCENT)
-                            } else {
-                                RichText::new("Press to bind from the controller")
-                            };
-                            if ui.toggle_value(&mut self.listen, label).changed() {
-                                let _ =
-                                    conn.call("input.capture", json!({ "enabled": self.listen }));
-                            }
-                            ui.label(
-                                RichText::new("Click a control or press it to edit its binding.")
-                                    .small()
-                                    .color(Color32::GRAY),
-                            );
-                            ui.add_space(10.0);
+                            ui.add_space(4.0);
                             check_panel(ui, &check);
                         });
                     });

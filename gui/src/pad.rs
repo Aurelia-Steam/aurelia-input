@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::theme;
 
 /// Height per unit of width.
-const ASPECT: f32 = 0.775;
+const ASPECT: f32 = 0.73;
 
 /// Room above for trigger tags.
 const TOP: f32 = 0.01;
@@ -652,12 +652,5 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>) -> Option<Control>
     // Sensor dot above Steam.
     p.circle_filled(cv.at((0.5, 0.145)), 2.0, FAINT);
     gyro_view(ui, &p, &cv, live);
-    p.text(
-        cv.at((0.5, 0.745)),
-        Align2::CENTER_CENTER,
-        "L4/L5 and R4/R5 are the back buttons",
-        cv.font(11.0),
-        Color32::GRAY,
-    );
     clicked
 }
