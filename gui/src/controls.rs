@@ -305,42 +305,59 @@ impl Controls {
         ui.separator();
         let check = schema::check(&self.layout);
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.columns(3, |cols| {
-                for g in LEFT {
-                    self.group(&mut cols[0], g, live);
-                }
-                cols[1].vertical_centered(|ui| {
-                    ui.add_space(8.0);
-                    let selected = self.focus.clone();
-                    if let Some(ctl) = pad::show(ui, live, selected.as_deref()) {
-                        self.focus = Some(ctl.source.to_string());
-                        if let Some(input) = ctl.input {
-                            let prev = self.listen;
-                            self.listen = true;
-                            self.on_press(ctl.source, input);
-                            self.listen = prev;
+            let gap = ui.spacing().item_spacing.x;
+            let side = (ui.available_width() * 0.19).clamp(210.0, 250.0);
+            let middle = (ui.available_width() - 2.0 * (side + gap)).max(300.0);
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui(egui::vec2(side, 0.0), |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(side);
+                        for g in LEFT {
+                            self.group(ui, g, live);
                         }
-                    }
-                    ui.add_space(8.0);
-                    let label = if self.listen {
-                        RichText::new("● Listening: press a controller button").color(theme::ACCENT)
-                    } else {
-                        RichText::new("Press to bind from the controller")
-                    };
-                    if ui.toggle_value(&mut self.listen, label).changed() {
-                        let _ = conn.call("input.capture", json!({ "enabled": self.listen }));
-                    }
-                    ui.label(
-                        RichText::new("Click a control or press it to edit its binding.")
-                            .small()
-                            .color(Color32::GRAY),
-                    );
-                    ui.add_space(10.0);
-                    check_panel(ui, &check);
+                    });
                 });
-                for g in RIGHT {
-                    self.group(&mut cols[2], g, live);
-                }
+                ui.allocate_ui(egui::vec2(middle, 0.0), |ui| {
+                    ui.set_width(middle);
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(8.0);
+                        let selected = self.focus.clone();
+                        if let Some(ctl) = pad::show(ui, live, selected.as_deref()) {
+                            self.focus = Some(ctl.source.to_string());
+                            if let Some(input) = ctl.input {
+                                let prev = self.listen;
+                                self.listen = true;
+                                self.on_press(ctl.source, input);
+                                self.listen = prev;
+                            }
+                        }
+                        ui.add_space(8.0);
+                        let label = if self.listen {
+                            RichText::new("● Listening: press a controller button")
+                                .color(theme::ACCENT)
+                        } else {
+                            RichText::new("Press to bind from the controller")
+                        };
+                        if ui.toggle_value(&mut self.listen, label).changed() {
+                            let _ = conn.call("input.capture", json!({ "enabled": self.listen }));
+                        }
+                        ui.label(
+                            RichText::new("Click a control or press it to edit its binding.")
+                                .small()
+                                .color(Color32::GRAY),
+                        );
+                        ui.add_space(10.0);
+                        check_panel(ui, &check);
+                    });
+                });
+                ui.allocate_ui(egui::vec2(side, 0.0), |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(side);
+                        for g in RIGHT {
+                            self.group(ui, g, live);
+                        }
+                    });
+                });
             });
         });
         self.bind_dialog(ui.ctx());
@@ -488,21 +505,18 @@ impl Controls {
         } else {
             ui.visuals().widgets.noninteractive.bg_stroke
         };
+        ui.vertical_centered(|ui| ui.label(RichText::new(g.title).strong()));
         egui::Frame::group(ui.style())
             .stroke(stroke)
+            .inner_margin(6.0)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(g.title).strong());
-                    if g.only.is_empty() {
-                        self.mode_combo(ui, g.source, src.modes);
-                    }
-                });
+                if g.only.is_empty() {
+                    self.mode_combo(ui, g.source, src.modes);
+                }
                 let Some(map) = self.layout.sources.get(g.source) else {
                     if !g.only.is_empty() {
-                        for input in g.only {
-                            self.input_row(ui, g.source, input, None, live);
-                        }
+                        self.input_grid(ui, g.source, g.only, None, live);
                     } else {
                         ui.label(RichText::new("Off").color(Color32::GRAY));
                     }
@@ -518,9 +532,7 @@ impl Controls {
                 } else {
                     g.only.to_vec()
                 };
-                for input in inputs {
-                    self.input_row(ui, g.source, input, mode, live);
-                }
+                self.input_grid(ui, g.source, &inputs, mode, live);
                 if g.only.is_empty()
                     && let Some(mode) = mode
                 {
@@ -538,6 +550,7 @@ impl Controls {
             .map_or("Off", |m| m.label);
         let mut pick: Option<Option<&str>> = None;
         egui::ComboBox::from_id_salt(("mode", source))
+            .width(ui.available_width() - 8.0)
             .selected_text(label)
             .show_ui(ui, |ui| {
                 if ui.selectable_label(current.is_none(), "Off").clicked() {
@@ -588,7 +601,25 @@ impl Controls {
             .retain(|k, _| info.settings.iter().any(|s| s.id == k));
     }
 
-    fn input_row(
+    /// Two cells per row, Eden style.
+    fn input_grid(
+        &mut self,
+        ui: &mut Ui,
+        source: &str,
+        inputs: &[&'static str],
+        mode: Option<&ModeInfo>,
+        live: &Live,
+    ) {
+        for pair in inputs.chunks(2) {
+            ui.columns(2, |cols| {
+                for (col, input) in cols.iter_mut().zip(pair) {
+                    self.input_cell(col, source, input, mode, live);
+                }
+            });
+        }
+    }
+
+    fn input_cell(
         &mut self,
         ui: &mut Ui,
         source: &str,
@@ -605,17 +636,18 @@ impl Controls {
             .unwrap_or_default();
         let held = live.is_held(source, Some(input))
             || input_alias(source, input).is_some_and(|a| live.is_held(source, Some(a)));
-        ui.horizontal(|ui| {
-            let label = RichText::new(input_label(source, mode, input));
+        ui.vertical_centered(|ui| {
+            let label = RichText::new(input_label(source, mode, input)).size(12.0);
             let label = if held {
                 label.color(theme::ACCENT).strong()
             } else {
                 label
             };
-            ui.add_sized([110.0, 20.0], egui::Label::new(label).truncate());
+            ui.add(egui::Label::new(label).truncate());
             let text = describe(&binds);
-            let button = egui::Button::new(RichText::new(text).monospace())
-                .min_size(egui::vec2(ui.available_width().max(80.0), 22.0));
+            let button = egui::Button::new(text)
+                .truncate()
+                .min_size(egui::vec2(ui.available_width(), 22.0));
             let resp = ui
                 .add(button)
                 .on_hover_text("Click to bind, right-click to clear");
@@ -644,8 +676,11 @@ impl Controls {
             return;
         };
         for s in mode.settings {
+            ui.vertical_centered(|ui| {
+                ui.label(RichText::new(s.label).size(12.0));
+            });
             ui.horizontal(|ui| {
-                ui.add_sized([110.0, 20.0], egui::Label::new(s.label).truncate());
+                ui.spacing_mut().slider_width = (ui.available_width() - 84.0).max(60.0);
                 let set = map.settings.get(s.id).and_then(|v| match v {
                     Setting::Number(n) => Some(*n),
                     Setting::Text(_) => None,

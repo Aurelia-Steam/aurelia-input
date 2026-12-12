@@ -2,18 +2,59 @@
 
 use std::collections::HashSet;
 
-use egui::{Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, vec2};
+use egui::epaint::{Mesh, PathShape, PathStroke};
+use egui::{
+    Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape as Paint, Stroke, StrokeKind,
+    Ui, Vec2, vec2,
+};
 use serde_json::Value;
 
 use crate::theme;
 
 /// Height per unit of width.
-const ASPECT: f32 = 0.64;
+const ASPECT: f32 = 0.71;
+
+const BODY: Color32 = Color32::from_rgb(226, 228, 232);
+const SHADE: Color32 = Color32::from_rgb(198, 201, 207);
+const LINE: Color32 = Color32::from_rgb(18, 19, 22);
+const KEY: Color32 = Color32::from_rgb(92, 95, 102);
+const KEY_HOVER: Color32 = Color32::from_rgb(124, 128, 138);
+const WELL: Color32 = Color32::from_rgb(58, 60, 66);
+
+/// Body outline, clockwise, width units.
+const SILHOUETTE: &[(f32, f32)] = &[
+    (0.50, 0.125),
+    (0.68, 0.115),
+    (0.84, 0.125),
+    (0.93, 0.18),
+    (0.97, 0.28),
+    (0.975, 0.40),
+    (0.96, 0.52),
+    (0.92, 0.62),
+    (0.85, 0.665),
+    (0.77, 0.655),
+    (0.71, 0.60),
+    (0.64, 0.545),
+    (0.50, 0.53),
+    (0.36, 0.545),
+    (0.29, 0.60),
+    (0.23, 0.655),
+    (0.15, 0.665),
+    (0.08, 0.62),
+    (0.04, 0.52),
+    (0.025, 0.40),
+    (0.03, 0.28),
+    (0.07, 0.18),
+    (0.16, 0.125),
+    (0.32, 0.115),
+];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Shape {
-    Button,
+    Round,
     Pill,
+    Arm,
+    Bumper,
     Stick,
     Trackpad,
     Trigger,
@@ -51,6 +92,11 @@ const fn c(
 
 use Shape::*;
 
+const DPAD: (f32, f32) = (0.15, 0.27);
+const FACE: (f32, f32) = (0.85, 0.27);
+const ARM: f32 = 0.042;
+const FACE_GAP: f32 = 0.05;
+
 /// Steam Controller (2026) controls.
 pub const CONTROLS: &[Control] = &[
     c(
@@ -58,136 +104,136 @@ pub const CONTROLS: &[Control] = &[
         Some("click"),
         "LT",
         Trigger,
-        (0.20, 0.035),
-        (0.15, 0.045),
+        (0.10, 0.045),
+        (0.10, 0.05),
     ),
     c(
         "right_trigger",
         Some("click"),
         "RT",
         Trigger,
-        (0.80, 0.035),
-        (0.15, 0.045),
+        (0.90, 0.045),
+        (0.10, 0.05),
     ),
     c(
         "switch",
         Some("left_bumper"),
         "LB",
-        Pill,
-        (0.20, 0.095),
-        (0.19, 0.035),
+        Bumper,
+        (0.20, 0.125),
+        (0.24, 0.08),
     ),
     c(
         "switch",
         Some("right_bumper"),
         "RB",
-        Pill,
-        (0.80, 0.095),
-        (0.19, 0.035),
+        Bumper,
+        (0.80, 0.125),
+        (0.24, 0.08),
     ),
     c(
         "dpad",
         Some("dpad_north"),
         "▲",
-        Button,
-        (0.165, 0.215),
-        (0.036, 0.036),
+        Arm,
+        (DPAD.0, DPAD.1 - ARM),
+        (ARM, ARM),
     ),
     c(
         "dpad",
         Some("dpad_south"),
         "▼",
-        Button,
-        (0.165, 0.295),
-        (0.036, 0.036),
+        Arm,
+        (DPAD.0, DPAD.1 + ARM),
+        (ARM, ARM),
     ),
     c(
         "dpad",
         Some("dpad_west"),
         "◀",
-        Button,
-        (0.125, 0.255),
-        (0.036, 0.036),
+        Arm,
+        (DPAD.0 - ARM, DPAD.1),
+        (ARM, ARM),
     ),
     c(
         "dpad",
         Some("dpad_east"),
         "▶",
-        Button,
-        (0.205, 0.255),
-        (0.036, 0.036),
+        Arm,
+        (DPAD.0 + ARM, DPAD.1),
+        (ARM, ARM),
     ),
-    c("joystick", None, "L", Stick, (0.32, 0.255), (0.10, 0.10)),
+    c("joystick", None, "", Stick, (0.31, 0.27), (0.13, 0.13)),
     c(
         "right_joystick",
         None,
-        "R",
+        "",
         Stick,
-        (0.68, 0.255),
-        (0.10, 0.10),
+        (0.69, 0.27),
+        (0.13, 0.13),
     ),
     c(
         "button_diamond",
         Some("button_y"),
         "Y",
-        Button,
-        (0.835, 0.21),
-        (0.04, 0.04),
+        Round,
+        (FACE.0, FACE.1 - FACE_GAP),
+        (0.052, 0.052),
     ),
     c(
         "button_diamond",
         Some("button_a"),
         "A",
-        Button,
-        (0.835, 0.30),
-        (0.04, 0.04),
+        Round,
+        (FACE.0, FACE.1 + FACE_GAP),
+        (0.052, 0.052),
     ),
     c(
         "button_diamond",
         Some("button_x"),
         "X",
-        Button,
-        (0.79, 0.255),
-        (0.04, 0.04),
+        Round,
+        (FACE.0 - FACE_GAP, FACE.1),
+        (0.052, 0.052),
     ),
     c(
         "button_diamond",
         Some("button_b"),
         "B",
-        Button,
-        (0.88, 0.255),
-        (0.04, 0.04),
+        Round,
+        (FACE.0 + FACE_GAP, FACE.1),
+        (0.052, 0.052),
     ),
     c(
         "switch",
         Some("button_menu"),
         "⧉",
-        Pill,
-        (0.43, 0.20),
-        (0.05, 0.03),
+        Round,
+        (0.425, 0.19),
+        (0.036, 0.036),
     ),
     c(
         "switch",
         Some("button_escape"),
         "≡",
-        Pill,
-        (0.57, 0.20),
-        (0.05, 0.03),
+        Round,
+        (0.575, 0.19),
+        (0.036, 0.036),
     ),
     c(
         "switch",
         Some("button_capture"),
         "…",
         Pill,
-        (0.50, 0.335),
-        (0.05, 0.03),
+        (0.50, 0.375),
+        (0.05, 0.026),
     ),
     c(
         "left_trackpad",
         None,
         "",
         Trackpad,
-        (0.29, 0.455),
+        (0.31, 0.44),
         (0.15, 0.15),
     ),
     c(
@@ -195,7 +241,7 @@ pub const CONTROLS: &[Control] = &[
         None,
         "",
         Trackpad,
-        (0.71, 0.455),
+        (0.69, 0.44),
         (0.15, 0.15),
     ),
     c(
@@ -203,32 +249,32 @@ pub const CONTROLS: &[Control] = &[
         Some("button_back_left_upper"),
         "L4",
         Pill,
-        (0.06, 0.38),
-        (0.06, 0.035),
+        (0.10, 0.50),
+        (0.07, 0.032),
     ),
     c(
         "switch",
         Some("button_back_left"),
         "L5",
         Pill,
-        (0.09, 0.47),
-        (0.06, 0.035),
+        (0.14, 0.585),
+        (0.07, 0.032),
     ),
     c(
         "switch",
         Some("button_back_right_upper"),
         "R4",
         Pill,
-        (0.94, 0.38),
-        (0.06, 0.035),
+        (0.90, 0.50),
+        (0.07, 0.032),
     ),
     c(
         "switch",
         Some("button_back_right"),
         "R5",
         Pill,
-        (0.91, 0.47),
-        (0.06, 0.035),
+        (0.86, 0.585),
+        (0.07, 0.032),
     ),
 ];
 
@@ -267,153 +313,283 @@ impl Live {
             .and_then(|p| p[key].as_f64())
             .unwrap_or(0.0) as f32
     }
+
+    /// Accel and gyro, if reported.
+    fn motion(&self) -> Option<([f32; 3], [f32; 3])> {
+        let m = self.pad.as_ref()?.get("motion")?;
+        let three = |v: &Value| -> Option<[f32; 3]> {
+            let a = v.as_array()?;
+            Some([
+                a.first()?.as_f64()? as f32,
+                a.get(1)?.as_f64()? as f32,
+                a.get(2)?.as_f64()? as f32,
+            ])
+        };
+        Some((three(&m["accel"])?, three(&m["gyro"])?))
+    }
 }
 
-fn place(frame: Rect, (x, y): (f32, f32)) -> Pos2 {
-    frame.min + vec2(x * frame.width(), y * frame.width())
+struct Canvas {
+    frame: Rect,
 }
 
-fn size(frame: Rect, (w, h): (f32, f32)) -> Vec2 {
-    vec2(w * frame.width(), h * frame.width())
+impl Canvas {
+    fn at(&self, (x, y): (f32, f32)) -> Pos2 {
+        self.frame.min + vec2(x * self.frame.width(), y * self.frame.width())
+    }
+
+    fn len(&self, v: f32) -> f32 {
+        v * self.frame.width()
+    }
+
+    fn size(&self, (w, h): (f32, f32)) -> Vec2 {
+        vec2(self.len(w), self.len(h))
+    }
+
+    fn font(&self, px: f32) -> FontId {
+        FontId::proportional(px * (self.frame.width() / 600.0).clamp(0.8, 1.4))
+    }
+}
+
+/// Closed Catmull-Rom curve through points.
+fn smooth(points: &[Pos2], steps: usize) -> Vec<Pos2> {
+    let n = points.len();
+    let mut out = Vec::with_capacity(n * steps);
+    for i in 0..n {
+        let p0 = points[(i + n - 1) % n].to_vec2();
+        let p1 = points[i].to_vec2();
+        let p2 = points[(i + 1) % n].to_vec2();
+        let p3 = points[(i + 2) % n].to_vec2();
+        for s in 0..steps {
+            let t = s as f32 / steps as f32;
+            let (t2, t3) = (t * t, t * t * t);
+            let v = 0.5
+                * ((2.0 * p1)
+                    + (p2 - p0) * t
+                    + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+                    + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3);
+            out.push(v.to_pos2());
+        }
+    }
+    out
+}
+
+/// Body fill and outline.
+fn body(p: &egui::Painter, cv: &Canvas) {
+    let points: Vec<Pos2> = SILHOUETTE.iter().map(|&xy| cv.at(xy)).collect();
+    let outline = smooth(&points, 10);
+    // Star-shaped, so a fan works.
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(cv.at((0.5, 0.34)), BODY);
+    for &pt in &outline {
+        mesh.colored_vertex(pt, BODY);
+    }
+    let n = outline.len() as u32;
+    for i in 0..n {
+        mesh.add_triangle(0, i + 1, (i + 1) % n + 1);
+    }
+    p.add(Paint::mesh(mesh));
+    p.add(PathShape::closed_line(
+        outline,
+        PathStroke::new(cv.len(0.004).max(1.5), LINE),
+    ));
+}
+
+fn dpad_cross(p: &egui::Painter, cv: &Canvas, stroke: Stroke) {
+    let centre = cv.at(DPAD);
+    let long = Rect::from_center_size(centre, cv.size((ARM * 3.0, ARM)));
+    let tall = Rect::from_center_size(centre, cv.size((ARM, ARM * 3.0)));
+    for rect in [long, tall] {
+        p.rect(rect, 4.0, KEY, stroke, StrokeKind::Middle);
+    }
+    // Hide the overlap seam.
+    p.rect_filled(long.shrink2(vec2(1.0, 0.75)), 3.0, KEY);
+}
+
+/// Tilt from gravity, plus spin bar.
+fn gyro_box(ui: &Ui, p: &egui::Painter, cv: &Canvas, live: &Live) {
+    let rect = Rect::from_center_size(cv.at((0.5, 0.275)), cv.size((0.05, 0.085)));
+    p.rect(rect, 3.0, WELL, Stroke::new(1.5, LINE), StrokeKind::Middle);
+    let motion = live.motion();
+    let (roll, pitch) = motion.map_or((0.0, 0.0), |([ax, ay, az], _)| (ax.atan2(ay), az.atan2(ay)));
+    let centre = rect.center() + vec2(0.0, pitch.clamp(-1.0, 1.0) * rect.height() * 0.2);
+    let half = vec2(rect.width() * 0.28, rect.height() * 0.3);
+    let (sin, cos) = (-roll).sin_cos();
+    let turn = |v: Vec2| centre + vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
+    let corners = vec![
+        turn(vec2(-half.x, -half.y)),
+        turn(vec2(half.x, -half.y)),
+        turn(vec2(half.x, half.y)),
+        turn(vec2(-half.x, half.y)),
+    ];
+    let color = if motion.is_some() {
+        theme::ACCENT
+    } else {
+        Color32::from_gray(120)
+    };
+    p.add(PathShape::convex_polygon(
+        corners,
+        color.gamma_multiply(0.35),
+        Stroke::new(1.5, color),
+    ));
+    if let Some((_, gyro)) = motion {
+        let spin = gyro.iter().map(|g| g.abs()).fold(0.0, f32::max);
+        let fill = (spin / 6.0).clamp(0.0, 1.0);
+        let bar = Rect::from_min_size(
+            rect.left_bottom() + vec2(0.0, 4.0),
+            vec2((rect.width() * fill).max(1.0), 3.0),
+        );
+        p.rect_filled(bar, 1.0, theme::ACCENT);
+    }
+    let resp = ui.interact(rect, ui.scope_id().with("gyro"), Sense::hover());
+    resp.on_hover_text(if motion.is_some() {
+        "Gyro: the box tilts with the controller"
+    } else {
+        "Gyro: no motion data yet"
+    });
 }
 
 /// Draw; returns the clicked control.
 pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>) -> Option<Control> {
-    let width = ui.available_width().min(620.0);
+    let width = ui.available_width().min(760.0);
     let (frame, _) = ui.allocate_exact_size(vec2(width, width * ASPECT), Sense::hover());
     let p = ui.painter_at(frame.expand(4.0));
-    let body_fill = Color32::from_rgb(38, 40, 46);
-    let edge = Stroke::new(1.5, Color32::from_rgb(78, 82, 92));
-    // Body plus grips.
-    let body = Rect::from_min_max(place(frame, (0.07, 0.12)), place(frame, (0.93, 0.50)));
-    for grip in [(0.20, 0.47), (0.80, 0.47)] {
-        p.circle(place(frame, grip), 0.16 * frame.width(), body_fill, edge);
-    }
-    p.rect(
-        body,
-        CornerRadius::same(40),
-        body_fill,
-        edge,
-        StrokeKind::Inside,
-    );
-    for grip in [(0.20, 0.47), (0.80, 0.47)] {
-        p.circle_filled(place(frame, grip), 0.16 * frame.width() - 1.5, body_fill);
-    }
-    // Steam button, not mappable.
-    p.circle(
-        place(frame, (0.5, 0.255)),
-        0.026 * frame.width(),
-        Color32::from_rgb(28, 30, 34),
-        edge,
-    );
-    p.text(
-        place(frame, (0.5, 0.255)),
-        egui::Align2::CENTER_CENTER,
-        "⊙",
-        egui::FontId::proportional(14.0),
-        Color32::GRAY,
-    );
+    let cv = Canvas { frame };
+    let edge = Stroke::new(1.5, LINE);
 
     let mut clicked = None;
-    for (i, ctl) in CONTROLS.iter().enumerate() {
-        let centre = place(frame, ctl.at);
-        let rect = Rect::from_center_size(centre, size(frame, ctl.size));
+    let mut draw = |ctl: &Control, i: usize| {
+        let centre = cv.at(ctl.at);
+        let full = Rect::from_center_size(centre, cv.size(ctl.size));
+        let mut rect = full;
+        if ctl.shape == Bumper {
+            // Only the top shows.
+            rect.max.y = rect.min.y + rect.height() * 0.45;
+        }
         let id = ui.scope_id().with(("pad-control", i));
         let resp = ui.interact(rect, id, Sense::click());
         let held = live.is_held(ctl.source, ctl.input);
         let chosen = selected == Some(ctl.source);
-        let fill = if held {
+        let key = if held {
             theme::ACCENT
         } else if resp.hovered() {
-            Color32::from_rgb(70, 74, 84)
+            KEY_HOVER
         } else {
-            Color32::from_rgb(52, 55, 63)
+            KEY
         };
         let stroke = if chosen {
-            Stroke::new(2.0, theme::ACCENT)
+            Stroke::new(2.5, theme::ACCENT)
         } else {
             edge
         };
-        let text_color = if held {
-            Color32::BLACK
-        } else {
-            Color32::LIGHT_GRAY
-        };
+        let mut text_at = centre;
+        let mut text_color = if held { Color32::BLACK } else { Color32::WHITE };
         match ctl.shape {
-            Button => {
-                p.circle(centre, rect.width() / 2.0, fill, stroke);
+            Round => {
+                p.circle(centre, rect.width() / 2.0, key, stroke);
             }
-            Pill | Trigger => {
+            Pill => {
                 p.rect(
                     rect,
-                    CornerRadius::same(8),
-                    fill,
+                    CornerRadius::same(255),
+                    key,
                     stroke,
-                    StrokeKind::Inside,
+                    StrokeKind::Middle,
                 );
-                if ctl.shape == Trigger {
-                    let key = if ctl.source == "left_trigger" {
-                        "left_trigger"
-                    } else {
-                        "right_trigger"
-                    };
-                    let pull = live.trigger(key);
-                    if pull > 0.02 {
-                        let mut bar = rect.shrink(2.0);
-                        bar.max.x = bar.min.x + bar.width() * pull;
-                        p.rect_filled(
-                            bar,
-                            CornerRadius::same(6),
-                            theme::ACCENT.gamma_multiply(0.6),
-                        );
-                    }
+            }
+            Arm => {
+                if held || resp.hovered() {
+                    p.rect_filled(rect.shrink(1.0), 3.0, key);
+                }
+                if chosen && ctl.input == Some("dpad_north") {
+                    let cross =
+                        Rect::from_center_size(cv.at(DPAD), cv.size((ARM * 3.0, ARM * 3.0)));
+                    p.rect_stroke(cross, 4.0, stroke, StrokeKind::Outside);
+                }
+                text_color = if held {
+                    Color32::BLACK
+                } else {
+                    Color32::from_gray(225)
+                };
+            }
+            Bumper => {
+                let fill = if held {
+                    theme::ACCENT
+                } else if resp.hovered() {
+                    Color32::from_rgb(170, 174, 182)
+                } else {
+                    SHADE
+                };
+                p.rect(full, 18.0, fill, stroke, StrokeKind::Middle);
+                text_at = rect.center();
+                text_color = if held { Color32::BLACK } else { LINE };
+            }
+            Trigger => {
+                p.rect(rect, 6.0, key, stroke, StrokeKind::Middle);
+                let pull = live.trigger(ctl.source);
+                if pull > 0.02 {
+                    let mut bar = rect.shrink(2.0);
+                    bar.min.y = bar.max.y - 3.0;
+                    bar.max.x = bar.min.x + bar.width() * pull;
+                    p.rect_filled(bar, 1.0, theme::ACCENT);
                 }
             }
             Stick => {
                 let r = rect.width() / 2.0;
-                p.circle(centre, r, Color32::from_rgb(28, 30, 34), stroke);
-                let key = if ctl.source == "joystick" {
+                p.circle(centre, r, Color32::WHITE, stroke);
+                p.circle_stroke(centre, r * 0.86, Stroke::new(1.0, SHADE));
+                let side = if ctl.source == "joystick" {
                     "left_stick"
                 } else {
                     "right_stick"
                 };
-                let (x, y) = live.axis(key).unwrap_or((0.0, 0.0));
-                let cap = centre + vec2(x, -y) * r * 0.45;
-                p.circle(cap, r * 0.62, fill, edge);
+                let (x, y) = live.axis(side).unwrap_or((0.0, 0.0));
+                let cap = centre + vec2(x, -y) * r * 0.3;
+                let cap_fill = if held { theme::ACCENT } else { WELL };
+                p.circle(cap, r * 0.62, cap_fill, edge);
+                let ring = if resp.hovered() { KEY_HOVER } else { KEY };
+                p.circle(cap, r * 0.44, ring, Stroke::new(1.0, LINE));
             }
             Trackpad => {
-                p.rect(
-                    rect,
-                    CornerRadius::same(14),
-                    Color32::from_rgb(30, 32, 37),
-                    stroke,
-                    StrokeKind::Inside,
+                let line = if held {
+                    Stroke::new(2.5, theme::ACCENT)
+                } else {
+                    stroke
+                };
+                let fill = if resp.hovered() {
+                    Color32::from_rgb(210, 213, 219)
+                } else {
+                    SHADE
+                };
+                p.rect(rect, 16.0, fill, line, StrokeKind::Middle);
+                p.circle_stroke(
+                    rect.center(),
+                    rect.width() * 0.36,
+                    Stroke::new(1.0, Color32::from_rgb(170, 174, 182)),
                 );
-                let key = if ctl.source == "left_trackpad" {
+                p.circle_filled(rect.center(), 2.0, Color32::from_rgb(150, 154, 162));
+                let pad = if ctl.source == "left_trackpad" {
                     "left_pad"
                 } else {
                     "right_pad"
                 };
-                if let Some((x, y)) = live.touch(key) {
+                if let Some((x, y)) = live.touch(pad) {
                     let dot = rect.center() + vec2(x, -y) * rect.width() / 2.0;
-                    p.circle_filled(dot, 6.0, theme::ACCENT);
-                }
-                if held {
-                    p.rect_stroke(
-                        rect,
-                        CornerRadius::same(14),
-                        Stroke::new(2.0, theme::ACCENT),
-                        StrokeKind::Inside,
-                    );
+                    p.circle(dot, 6.0, theme::ACCENT, Stroke::new(1.0, LINE));
                 }
             }
         }
         if !ctl.label.is_empty() {
+            let px = match ctl.shape {
+                Round if ctl.label.len() == 1 => 17.0,
+                Arm => 10.0,
+                _ => 12.0,
+            };
             p.text(
-                centre,
-                egui::Align2::CENTER_CENTER,
+                text_at,
+                Align2::CENTER_CENTER,
                 ctl.label,
-                egui::FontId::proportional(12.0),
+                cv.font(px),
                 text_color,
             );
         }
@@ -421,13 +597,36 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>) -> Option<Control>
             clicked = Some(*ctl);
         }
         resp.on_hover_text(ctl.source);
+    };
+
+    // Bumpers sit behind the body.
+    for (i, ctl) in CONTROLS.iter().enumerate() {
+        if ctl.shape == Bumper {
+            draw(ctl, i);
+        }
     }
-    // Back grips are on the back.
+    body(&p, &cv);
+    dpad_cross(&p, &cv, edge);
+    // Steam button, not mappable.
+    p.circle(cv.at((0.5, 0.175)), cv.len(0.022), WELL, edge);
     p.text(
-        place(frame, (0.5, 0.58)),
-        egui::Align2::CENTER_CENTER,
-        "L4/L5, R4/R5: back grips",
-        egui::FontId::proportional(11.0),
+        cv.at((0.5, 0.175)),
+        Align2::CENTER_CENTER,
+        "⊙",
+        cv.font(13.0),
+        Color32::from_gray(210),
+    );
+    for (i, ctl) in CONTROLS.iter().enumerate() {
+        if ctl.shape != Bumper {
+            draw(ctl, i);
+        }
+    }
+    gyro_box(ui, &p, &cv, live);
+    p.text(
+        cv.at((0.5, 0.695)),
+        Align2::CENTER_CENTER,
+        "L4/L5 and R4/R5 are the back grips",
+        cv.font(11.0),
         Color32::GRAY,
     );
     clicked
