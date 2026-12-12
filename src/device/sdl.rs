@@ -23,7 +23,9 @@ use sdl3_sys::joystick::{SDL_JoystickID, SDL_SetJoystickEventsEnabled};
 use sdl3_sys::sensor::{SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO, SDL_SensorType};
 use sdl3_sys::stdinc::SDL_free;
 
-use super::{SDL_BUTTON_COUNT, pad_from_raw, pulse_micros, pulse_report, touch_from_sdl};
+use super::{
+    SDL_BUTTON_COUNT, Sweep, pad_from_raw, pulse_micros, pulse_report, sweep_report, touch_from_sdl,
+};
 use crate::engine::{Haptic, PadSide};
 use crate::pad::{Motion, PadState, Touch};
 
@@ -208,19 +210,15 @@ impl Controllers {
         let cycle = u64::from(on_us) + u64::from(off_us);
         let end = now + Duration::from_micros(cycle * u64::from(repeat.max(1)));
         slot.set(Some((end, on_us)));
-        let report = pulse_report(side, on_us, off_us, repeat);
-        if !open.no_pulse.get() {
-            // SAFETY: handle open; buffer outlives call.
-            let sent = unsafe {
-                SDL_SendGamepadEffect(open.handle, report.as_ptr().cast(), report.len() as i32)
-            };
-            if sent {
-                return true;
-            }
-            // SDL 3.4 lacks Triton pulses.
-            open.no_pulse.set(true);
-        }
-        open.hidraw_write(&report)
+        open.send_effect(&pulse_report(side, on_us, off_us, repeat))
+    }
+
+    /// Audible sweep on one pad.
+    pub fn sweep(&self, id: u32, sweep: Sweep) -> bool {
+        self.open
+            .iter()
+            .find(|o| o.info.id == id)
+            .is_some_and(|open| open.send_effect(&sweep_report(sweep)))
     }
 
     /// Rumble both motors, 0 to 1.
@@ -235,6 +233,22 @@ impl Controllers {
 }
 
 impl Open {
+    /// SDL first, then hid-steam.
+    fn send_effect(&self, report: &[u8]) -> bool {
+        if !self.no_pulse.get() {
+            // SAFETY: handle open; buffer outlives call.
+            let sent = unsafe {
+                SDL_SendGamepadEffect(self.handle, report.as_ptr().cast(), report.len() as i32)
+            };
+            if sent {
+                return true;
+            }
+            // SDL 3.4 lacks Triton haptics.
+            self.no_pulse.set(true);
+        }
+        self.hidraw_write(report)
+    }
+
     /// Write a report through hid-steam.
     fn hidraw_write(&self, report: &[u8]) -> bool {
         let file = self.hidraw.get_or_init(|| {

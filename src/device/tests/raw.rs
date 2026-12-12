@@ -92,3 +92,19 @@ fn pulse_report_layout() {
     assert!(pulse_micros(3) > pulse_micros(1));
     assert_eq!(pulse_micros(4), CLICK_PULSE_MICROS);
 }
+
+#[test]
+fn sweep_report_layout() {
+    use crate::engine::PadSide;
+    let sweep = Sweep {
+        side: PadSide::Left,
+        gain_db: -6,
+        duration_ms: 0x0102,
+        start_hz: 400,
+        end_hz: 1200,
+    };
+    let r = sweep_report(sweep);
+    assert_eq!(r[..5], [0x84, 1, 0xfa, 0x02, 0x01]);
+    assert_eq!(u16::from_le_bytes([r[5], r[6]]), 400);
+    assert_eq!(u16::from_le_bytes([r[7], r[8]]), 1200);
+}

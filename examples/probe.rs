@@ -2,29 +2,35 @@
 //!
 //! Usage: probe [flags] [config.vdf [set]]
 //! Flags: --motion --virtual --pulse-test --pulse-scan
+//! Also: --desktop desktop.vdf
+//! Hold menu one second: switch modes.
 
 use std::time::{Duration, Instant};
 
-use aurelia_input::device::{Change, Controllers};
+use aurelia_input::device::{Change, Controllers, desktop_chime, gamepad_chime};
 use aurelia_input::engine::{CLICK_HAPTIC_INTENSITY, Haptic, PadSide};
 use aurelia_input::output::{Rumble, is_virtual};
-use aurelia_input::{ControllerConfig, Engine, Output, PadState, Stick, Touch};
+use aurelia_input::{ControllerConfig, Engine, Mode, ModeSwitch, Output, PadState, Stick, Touch};
 
 /// Print resolution for analog values.
 const STEP: f32 = 0.1;
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let desktop_path = take_value(&mut args, "--desktop").or_else(default_desktop);
     let show_motion = args.iter().any(|a| a == "--motion");
     let want_virtual = args.iter().any(|a| a == "--virtual");
     let pulse_test = args.iter().any(|a| a == "--pulse-test");
     let pulse_scan = args.iter().any(|a| a == "--pulse-scan");
     args.retain(|a| !a.starts_with("--"));
     let mut devices = want_virtual.then(open_virtual).flatten();
+    let mut desktop = desktop_path.map(|path| {
+        println!("desktop config: {path}");
+        load(&path)
+    });
+    let mut switch = ModeSwitch::new(Mode::Gamepad);
     let mut mapped = args.first().map(|path| {
-        let text = std::fs::read_to_string(path).expect("read config");
-        let config = ControllerConfig::parse(&text).expect("parse config");
-        let mut engine = Engine::new(config);
+        let mut engine = load(path);
         if let Some(set) = args.get(1) {
             let handle = engine.action_set_handle(set).expect("unknown set");
             engine.activate_set(handle);
@@ -71,32 +77,49 @@ fn main() {
             .collect();
         last.retain(|(id, _)| ids.contains(id));
         for id in ids {
-            let Some(pad) = pads.state(id) else { continue };
-            if let Some(engine) = mapped.as_mut() {
-                engine.set_frame_seconds(seconds);
-                engine.update(&pad);
-                for &h in &engine.output().haptics {
-                    let played = pads.haptic(id, h);
-                    if h.intensity == CLICK_HAPTIC_INTENSITY {
-                        println!("   click pulse {:?} played={played}", h.side);
-                    }
-                }
-                let out = describe_output(engine.output());
-                if out != last_output {
-                    println!("   emulated: {out}");
-                    last_output = out;
+            let Some(raw) = pads.state(id) else { continue };
+            let (pad, switched) = switch.update(&raw, seconds);
+            if let Some(mode) = switched {
+                println!("   mode: {mode:?}");
+                for side in [PadSide::Left, PadSide::Right] {
+                    let chime = match mode {
+                        Mode::Desktop => desktop_chime(side),
+                        Mode::Gamepad => gamepad_chime(side),
+                    };
+                    pads.sweep(id, chime);
                 }
             }
-            if let Some(devices) = devices.as_mut() {
-                let passthrough = Output {
+            let active = match switch.mode() {
+                Mode::Gamepad => mapped.as_mut(),
+                Mode::Desktop => desktop.as_mut(),
+            };
+            let out = match active {
+                Some(engine) => {
+                    engine.set_frame_seconds(seconds);
+                    engine.update(&pad);
+                    for &h in &engine.output().haptics {
+                        let played = pads.haptic(id, h);
+                        if h.intensity == CLICK_HAPTIC_INTENSITY {
+                            println!("   click pulse {:?} played={played}", h.side);
+                        }
+                    }
+                    engine.output().clone()
+                }
+                // Gamepad without config: passthrough.
+                None if switch.mode() == Mode::Gamepad => Output {
                     pad,
                     ..Output::default()
-                };
-                let out = mapped.as_ref().map_or(&passthrough, |e| e.output());
-                if let Some(r) = send(devices, out) {
-                    println!("   game rumble: {r:?}");
-                    pads.rumble(id, r.low, r.high, r.ms);
-                }
+                },
+                None => Output::default(),
+            };
+            let described = describe_output(&out);
+            if described != last_output {
+                println!("   emulated: {described}");
+                last_output = described;
+            }
+            if let Some(r) = devices.as_mut().and_then(|d| send(d, &out)) {
+                println!("   game rumble: {r:?}");
+                pads.rumble(id, r.low, r.high, r.ms);
             }
             let line = describe(&pad, &pads.raw_buttons(id), show_motion);
             let seen = last.iter_mut().find(|(i, _)| *i == id);
@@ -118,6 +141,26 @@ fn main() {
         }
         std::thread::sleep(Duration::from_millis(8));
     }
+}
+
+/// Parse a config into an engine.
+fn load(path: &str) -> Engine {
+    let text = std::fs::read_to_string(path).expect("read config");
+    Engine::new(ControllerConfig::parse(&text).expect("parse config"))
+}
+
+/// Remove a flag and its value.
+fn take_value(args: &mut Vec<String>, flag: &str) -> Option<String> {
+    let at = args.iter().position(|a| a == flag)?;
+    args.remove(at);
+    (at < args.len()).then(|| args.remove(at))
+}
+
+/// Valve's Deck desktop layout, if installed.
+fn default_desktop() -> Option<String> {
+    let home = std::env::var("HOME").ok()?;
+    let path = format!("{home}/.local/share/Steam/controller_base/desktop_neptune.vdf");
+    std::path::Path::new(&path).exists().then_some(path)
 }
 
 #[cfg(all(feature = "uinput", target_os = "linux"))]

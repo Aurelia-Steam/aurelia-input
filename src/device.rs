@@ -52,6 +52,67 @@ pub fn touch_from_sdl(down: bool, x: f32, y: f32) -> Touch {
     }
 }
 
+/// Triton log sweep output report.
+pub const HAPTIC_SWEEP_REPORT: u8 = 0x84;
+
+/// Frequency sweep, played as sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sweep {
+    pub side: crate::engine::PadSide,
+    /// Gain; 0 is full scale.
+    pub gain_db: i8,
+    pub duration_ms: u16,
+    pub start_hz: u16,
+    pub end_hz: u16,
+}
+
+/// Log sweep report bytes.
+pub fn sweep_report(sweep: Sweep) -> [u8; 9] {
+    let [d0, d1] = sweep.duration_ms.to_le_bytes();
+    let [s0, s1] = sweep.start_hz.to_le_bytes();
+    let [e0, e1] = sweep.end_hz.to_le_bytes();
+    let [gain] = sweep.gain_db.to_le_bytes();
+    [
+        HAPTIC_SWEEP_REPORT,
+        side_byte(sweep.side),
+        gain,
+        d0,
+        d1,
+        s0,
+        s1,
+        e0,
+        e1,
+    ]
+}
+
+/// Triton: 1 left, 0 right.
+fn side_byte(side: crate::engine::PadSide) -> u8 {
+    match side {
+        crate::engine::PadSide::Left => 1,
+        crate::engine::PadSide::Right => 0,
+    }
+}
+
+/// Rising sweep: now desktop.
+pub fn desktop_chime(side: crate::engine::PadSide) -> Sweep {
+    chime(side, 400, 1200)
+}
+
+/// Falling sweep: now gamepad.
+pub fn gamepad_chime(side: crate::engine::PadSide) -> Sweep {
+    chime(side, 1200, 400)
+}
+
+fn chime(side: crate::engine::PadSide, start_hz: u16, end_hz: u16) -> Sweep {
+    Sweep {
+        side,
+        gain_db: 0,
+        duration_ms: 180,
+        start_hz,
+        end_hz,
+    }
+}
+
 /// Triton haptic pulse output report.
 pub const HAPTIC_PULSE_REPORT: u8 = 0x81;
 
@@ -72,11 +133,7 @@ pub fn pulse_micros(intensity: u8) -> u16 {
 
 /// Haptic pulse report bytes.
 pub fn pulse_report(side: crate::engine::PadSide, on_us: u16, off_us: u16, repeat: u16) -> [u8; 8] {
-    // Triton: 1 left, 0 right.
-    let side = match side {
-        crate::engine::PadSide::Left => 1,
-        crate::engine::PadSide::Right => 0,
-    };
+    let side = side_byte(side);
     let [on0, on1] = on_us.to_le_bytes();
     let [off0, off1] = off_us.to_le_bytes();
     let [rep0, rep1] = repeat.to_le_bytes();
