@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use aurelia_input::device::{Change, Controllers};
-use aurelia_input::engine::{Haptic, PadSide};
+use aurelia_input::engine::{CLICK_HAPTIC_INTENSITY, Haptic, PadSide};
 use aurelia_input::output::{Rumble, is_virtual};
 use aurelia_input::{ControllerConfig, Engine, Output, PadState, Stick, Touch};
 
@@ -76,7 +76,10 @@ fn main() {
                 engine.set_frame_seconds(seconds);
                 engine.update(&pad);
                 for &h in &engine.output().haptics {
-                    pads.haptic(id, h);
+                    let played = pads.haptic(id, h);
+                    if h.intensity == CLICK_HAPTIC_INTENSITY {
+                        println!("   click pulse {:?} played={played}", h.side);
+                    }
                 }
                 let out = describe_output(engine.output());
                 if out != last_output {

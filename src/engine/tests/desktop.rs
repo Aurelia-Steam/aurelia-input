@@ -130,3 +130,23 @@ fn trackpad_click_ticks_high_once() {
     e.update(&pressed);
     assert!(e.output().haptics.is_empty());
 }
+
+#[test]
+fn soft_press_click_is_left_button() {
+    let mut e =
+        Engine::new(ControllerConfig::parse(&DESKTOP.replace("Full_Press", "Soft_Press")).unwrap());
+    e.update(&touching(0.0, 0.0).with(Button::RightPadClick));
+    assert_eq!(e.output().mouse_buttons, ["LEFT"]);
+}
+
+#[test]
+fn click_resets_travel() {
+    let mut e = desktop();
+    let near = HAPTIC_TICK_DISTANCE * 0.9;
+    e.update(&touching(0.0, 0.0));
+    e.update(&touching(near, 0.0));
+    // Click plus small shift: click only.
+    e.update(&touching(near + HAPTIC_TICK_DISTANCE * 0.2, 0.0).with(Button::RightPadClick));
+    let intensities: Vec<u8> = e.output().haptics.iter().map(|h| h.intensity).collect();
+    assert_eq!(intensities, [CLICK_HAPTIC_INTENSITY]);
+}

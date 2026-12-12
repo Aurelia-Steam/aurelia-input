@@ -11,7 +11,7 @@ pub use emulate::{
 use std::collections::HashMap;
 
 use crate::binding::Command;
-use crate::config::{ActivatorKind, ControllerConfig, Group, Preset};
+use crate::config::{ControllerConfig, Group, Preset};
 use crate::manifest::ActionSet;
 use crate::pad::PadState;
 
@@ -363,10 +363,7 @@ fn eval_digital(
         if !source::pressed(pad, source_name, &input.name) {
             continue;
         }
-        let full = input
-            .activators
-            .iter()
-            .filter(|a| a.kind == ActivatorKind::FullPress);
+        let full = input.activators.iter().filter(|a| a.kind.is_press());
         for binding in full.flat_map(|a| &a.bindings) {
             let Command::GameAction { action, .. } = &binding.command else {
                 continue;

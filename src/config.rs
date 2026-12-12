@@ -203,6 +203,13 @@ impl ControllerConfig {
     }
 }
 
+impl ActivatorKind {
+    /// Fires while held; no pressure sensing.
+    pub fn is_press(&self) -> bool {
+        matches!(self, Self::FullPress | Self::SoftPress)
+    }
+}
+
 impl Group {
     /// Mode outputs without binding strings.
     pub fn emits_directly(&self) -> bool {

@@ -4,6 +4,7 @@ use std::cell::{Cell, OnceCell};
 use std::ffi::{CStr, c_char};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
+use std::time::{Duration, Instant};
 
 use sdl3_sys::error::SDL_GetError;
 use sdl3_sys::gamepad::{
@@ -56,6 +57,8 @@ struct Open {
     no_pulse: Cell<bool>,
     /// hid-steam node for pulse fallback.
     hidraw: OnceCell<Option<File>>,
+    /// Pulse playing per side: end, length.
+    playing: [Cell<Option<(Instant, u16)>>; 2],
 }
 
 /// All controllers SDL can see.
@@ -140,6 +143,7 @@ impl Controllers {
                 handle,
                 no_pulse: Cell::new(false),
                 hidraw: OnceCell::new(),
+                playing: Default::default(),
             });
         }
         changes
@@ -192,6 +196,18 @@ impl Controllers {
         let Some(open) = self.open.iter().find(|o| o.info.id == id) else {
             return false;
         };
+        // Keep longer pulses from being cut.
+        let slot = &open.playing[side as usize];
+        let now = Instant::now();
+        if slot
+            .get()
+            .is_some_and(|(end, length)| now < end && on_us < length)
+        {
+            return false;
+        }
+        let cycle = u64::from(on_us) + u64::from(off_us);
+        let end = now + Duration::from_micros(cycle * u64::from(repeat.max(1)));
+        slot.set(Some((end, on_us)));
         let report = pulse_report(side, on_us, off_us, repeat);
         if !open.no_pulse.get() {
             // SAFETY: handle open; buffer outlives call.

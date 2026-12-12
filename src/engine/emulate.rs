@@ -2,7 +2,7 @@
 
 use super::source;
 use crate::binding::Command;
-use crate::config::{ActivatorKind, Group};
+use crate::config::Group;
 use crate::pad::{Button, PadState, Stick};
 
 /// Trackpad pixels per unit swipe.
@@ -170,7 +170,13 @@ fn haptic_intensity(group: &Group) -> u8 {
 }
 
 /// Tick when a trackpad clicks down.
-fn click_haptic(out: &mut Output, frame: &Frame<'_>, source: &str, group: &Group) {
+fn click_haptic(
+    out: &mut Output,
+    carry: &mut Carry,
+    frame: &Frame<'_>,
+    source: &str,
+    group: &Group,
+) {
     let (side, button) = match source {
         "left_trackpad" => (PadSide::Left, Button::LeftPadClick),
         "right_trackpad" => (PadSide::Right, Button::RightPadClick),
@@ -178,6 +184,8 @@ fn click_haptic(out: &mut Output, frame: &Frame<'_>, source: &str, group: &Group
     };
     let edge = frame.pad.pressed(button) && !frame.prev.pressed(button);
     if edge && haptic_intensity(group) > 0 {
+        // Finger shift shouldn't tick next.
+        carry.travel[side as usize] = 0.0;
         out.haptics.push(Haptic {
             side,
             intensity: CLICK_HAPTIC_INTENSITY,
@@ -205,15 +213,12 @@ pub(crate) fn apply(
     group: &Group,
 ) {
     let pad = frame.pad;
-    click_haptic(out, frame, source_name, group);
+    click_haptic(out, carry, frame, source_name, group);
     for input in &group.inputs {
         if !source::pressed(pad, source_name, &input.name) {
             continue;
         }
-        let full = input
-            .activators
-            .iter()
-            .filter(|a| a.kind == ActivatorKind::FullPress);
+        let full = input.activators.iter().filter(|a| a.kind.is_press());
         for binding in full.flat_map(|a| &a.bindings) {
             match &binding.command {
                 Command::Xinput(name) => xinput(&mut out.pad, name),
