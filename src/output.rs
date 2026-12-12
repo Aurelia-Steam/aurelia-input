@@ -1,16 +1,24 @@
 //! Virtual pad output, Xbox 360 layout.
 
+pub mod keys;
 #[cfg(all(feature = "uinput", target_os = "linux"))]
 mod uinput;
 #[cfg(all(feature = "uinput", target_os = "linux"))]
-pub use uinput::VirtualPad;
+pub use uinput::{VirtualDesktop, VirtualPad};
 
+use std::collections::HashMap;
+
+use crate::engine::Output;
 use crate::pad::{Button, PadState};
 
 /// Linux input codes the pad uses.
 pub mod code {
     pub const EV_KEY: u16 = 0x01;
+    pub const EV_REL: u16 = 0x02;
     pub const EV_ABS: u16 = 0x03;
+    pub const REL_X: u16 = 0x00;
+    pub const REL_Y: u16 = 0x01;
+    pub const REL_WHEEL: u16 = 0x08;
     pub const BTN_A: u16 = 0x130;
     pub const BTN_B: u16 = 0x131;
     pub const BTN_X: u16 = 0x133;
@@ -121,6 +129,118 @@ pub fn xbox_frame(pad: &PadState) -> Vec<Event> {
         ),
     ]);
     events
+}
+
+/// Keyboard and mouse change tracker.
+#[derive(Debug, Default)]
+pub struct DesktopState {
+    keys: Vec<u16>,
+    /// Sub-pixel motion carried over.
+    remainder: (f32, f32),
+}
+
+impl DesktopState {
+    /// Events turning last frame into this.
+    pub fn frame(&mut self, out: &Output) -> Vec<Event> {
+        let mut held: Vec<u16> = out
+            .keys
+            .iter()
+            .filter_map(|k| keys::key_code(k))
+            .chain(out.mouse_buttons.iter().filter_map(|b| keys::mouse_code(b)))
+            .collect();
+        held.sort_unstable();
+        held.dedup();
+        let key = |c, down: bool| Event {
+            kind: code::EV_KEY,
+            code: c,
+            value: i32::from(down),
+        };
+        let rel = |c, value| Event {
+            kind: code::EV_REL,
+            code: c,
+            value,
+        };
+        let mut events: Vec<Event> = self
+            .keys
+            .iter()
+            .filter(|c| !held.contains(c))
+            .map(|&c| key(c, false))
+            .collect();
+        events.extend(
+            held.iter()
+                .filter(|c| !self.keys.contains(c))
+                .map(|&c| key(c, true)),
+        );
+        self.keys = held;
+        let x = self.remainder.0 + out.mouse.0;
+        let y = self.remainder.1 + out.mouse.1;
+        let (whole_x, whole_y) = (x.trunc(), y.trunc());
+        self.remainder = (x - whole_x, y - whole_y);
+        if whole_x != 0.0 {
+            events.push(rel(code::REL_X, whole_x as i32));
+        }
+        if whole_y != 0.0 {
+            events.push(rel(code::REL_Y, whole_y as i32));
+        }
+        if out.wheel != 0 {
+            events.push(rel(code::REL_WHEEL, out.wheel));
+        }
+        events
+    }
+}
+
+/// Rumble for the real controller.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rumble {
+    /// Heavy motor, 0 to 1.
+    pub low: f32,
+    /// Light motor, 0 to 1.
+    pub high: f32,
+    /// Duration; u32::MAX plays until stopped.
+    pub ms: u32,
+}
+
+impl Rumble {
+    pub const STOP: Self = Self {
+        low: 0.0,
+        high: 0.0,
+        ms: 0,
+    };
+}
+
+/// Rumble effects games uploaded.
+#[derive(Debug, Default)]
+pub struct RumbleEffects {
+    /// id to strong, weak, length.
+    effects: HashMap<i16, (u16, u16, u16)>,
+}
+
+impl RumbleEffects {
+    pub fn upload(&mut self, id: i16, strong: u16, weak: u16, length_ms: u16) {
+        self.effects.insert(id, (strong, weak, length_ms));
+    }
+
+    pub fn erase(&mut self, id: i16) {
+        self.effects.remove(&id);
+    }
+
+    /// Play or stop one effect.
+    pub fn play(&self, id: i16, count: i32) -> Option<Rumble> {
+        let &(strong, weak, length) = self.effects.get(&id)?;
+        if count <= 0 {
+            return Some(Rumble::STOP);
+        }
+        let level = |v: u16| f32::from(v) / f32::from(u16::MAX);
+        Some(Rumble {
+            low: level(strong),
+            high: level(weak),
+            ms: if length == 0 {
+                u32::MAX
+            } else {
+                u32::from(length)
+            },
+        })
+    }
 }
 
 #[cfg(test)]

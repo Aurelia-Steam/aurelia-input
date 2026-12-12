@@ -1,4 +1,5 @@
 mod analog;
+mod desktop;
 mod digital;
 mod emulate;
 mod handles;

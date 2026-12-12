@@ -2,11 +2,11 @@
 //!
 //! Usage: probe [--motion] [--virtual] [config.vdf [set]]
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use aurelia_input::device::{Change, Controllers};
-use aurelia_input::output::is_virtual;
-use aurelia_input::{ControllerConfig, Engine, PadState, Stick, Touch};
+use aurelia_input::output::{Rumble, is_virtual};
+use aurelia_input::{ControllerConfig, Engine, Output, PadState, Stick, Touch};
 
 /// Print resolution for analog values.
 const STEP: f32 = 0.1;
@@ -16,7 +16,7 @@ fn main() {
     let show_motion = args.iter().any(|a| a == "--motion");
     let want_virtual = args.iter().any(|a| a == "--virtual");
     args.retain(|a| !a.starts_with("--"));
-    let mut virtual_pad = want_virtual.then(open_virtual).flatten();
+    let mut devices = want_virtual.then(open_virtual).flatten();
     let mut mapped = args.first().map(|path| {
         let text = std::fs::read_to_string(path).expect("read config");
         let config = ControllerConfig::parse(&text).expect("parse config");
@@ -32,8 +32,13 @@ fn main() {
     let mut pads = Controllers::init().expect("SDL init");
     let mut last: Vec<(u32, String)> = Vec::new();
     let mut last_actions = String::new();
+    let mut last_output = String::new();
+    let mut tick = Instant::now();
     println!("waiting for controllers, Ctrl+C quits");
     loop {
+        let now = Instant::now();
+        let seconds = now.duration_since(tick).as_secs_f32();
+        tick = now;
         for change in pads.update() {
             match change {
                 Change::Added(c) if is_virtual(c.vendor, c.product, c.version) => {
@@ -58,11 +63,24 @@ fn main() {
         for id in ids {
             let Some(pad) = pads.state(id) else { continue };
             if let Some(engine) = mapped.as_mut() {
+                engine.set_frame_seconds(seconds);
                 engine.update(&pad);
+                let out = describe_output(engine.output());
+                if out != last_output {
+                    println!("   emulated: {out}");
+                    last_output = out;
+                }
             }
-            if let Some(out) = virtual_pad.as_mut() {
-                let frame = mapped.as_ref().map_or(pad, |e| *e.output());
-                send(out, &frame);
+            if let Some(devices) = devices.as_mut() {
+                let passthrough = Output {
+                    pad,
+                    ..Output::default()
+                };
+                let out = mapped.as_ref().map_or(&passthrough, |e| e.output());
+                if let Some(r) = send(devices, out) {
+                    println!("   game rumble: {r:?}");
+                    pads.rumble(id, r.low, r.high, r.ms);
+                }
             }
             let line = describe(&pad, &pads.raw_buttons(id), show_motion);
             let seen = last.iter_mut().find(|(i, _)| *i == id);
@@ -87,19 +105,23 @@ fn main() {
 }
 
 #[cfg(all(feature = "uinput", target_os = "linux"))]
-type Virtual = aurelia_input::output::VirtualPad;
+struct Virtual {
+    pad: aurelia_input::output::VirtualPad,
+    desktop: aurelia_input::output::VirtualDesktop,
+}
 #[cfg(not(all(feature = "uinput", target_os = "linux")))]
 type Virtual = ();
 
 #[cfg(all(feature = "uinput", target_os = "linux"))]
 fn open_virtual() -> Option<Virtual> {
-    match Virtual::create() {
-        Ok(pad) => {
-            println!("virtual pad created");
-            Some(pad)
+    use aurelia_input::output::{VirtualDesktop, VirtualPad};
+    match VirtualPad::create().and_then(|pad| Ok((pad, VirtualDesktop::create()?))) {
+        Ok((pad, desktop)) => {
+            println!("virtual pad and desktop created");
+            Some(Virtual { pad, desktop })
         }
         Err(e) => {
-            eprintln!("virtual pad failed: {e}");
+            eprintln!("virtual devices failed: {e}");
             None
         }
     }
@@ -111,15 +133,32 @@ fn open_virtual() -> Option<Virtual> {
     None
 }
 
+/// Send a frame; returns game rumble.
 #[cfg(all(feature = "uinput", target_os = "linux"))]
-fn send(out: &mut Virtual, pad: &PadState) {
-    if let Err(e) = out.send(pad) {
+fn send(devices: &mut Virtual, out: &Output) -> Option<Rumble> {
+    if let Err(e) = devices.pad.send(&out.pad) {
         eprintln!("virtual pad send: {e}");
     }
+    if let Err(e) = devices.desktop.send(out) {
+        eprintln!("virtual desktop send: {e}");
+    }
+    devices.pad.poll_rumble().unwrap_or_else(|e| {
+        eprintln!("rumble poll: {e}");
+        None
+    })
 }
 
 #[cfg(not(all(feature = "uinput", target_os = "linux")))]
-fn send(_: &mut Virtual, _: &PadState) {}
+fn send(_: &mut Virtual, _: &Output) -> Option<Rumble> {
+    None
+}
+
+fn describe_output(out: &Output) -> String {
+    format!(
+        "keys {:?} mouse {:?} wheel {} move {:+.0},{:+.0}",
+        out.keys, out.mouse_buttons, out.wheel, out.mouse.0, out.mouse.1
+    )
+}
 
 fn round(v: f32) -> f32 {
     let r = (v / STEP).round() * STEP;

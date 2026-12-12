@@ -3,6 +3,8 @@
 mod emulate;
 mod source;
 
+pub use emulate::{Output, PAD_PIXELS, STICK_PIXELS_PER_SECOND};
+
 use std::collections::HashMap;
 
 use crate::binding::Command;
@@ -85,6 +87,9 @@ pub struct AnalogData {
     pub active: bool,
 }
 
+/// Assumed update rate, 125 Hz.
+const DEFAULT_FRAME_SECONDS: f32 = 0.008;
+
 /// Steam Input state for one controller.
 #[derive(Debug, Clone)]
 pub struct Engine {
@@ -98,8 +103,14 @@ pub struct Engine {
     layers: Vec<SetHandle>,
     digital: Vec<DigitalData>,
     analog: Vec<AnalogData>,
-    /// Virtual pad from emulation bindings.
-    output: PadState,
+    /// Emulated devices, last update.
+    output: Output,
+    /// Last pad, for deltas.
+    prev: PadState,
+    /// Wheel bindings held last frame.
+    held_wheel: emulate::Held,
+    /// Time per update.
+    frame_seconds: f32,
 }
 
 impl Engine {
@@ -135,7 +146,10 @@ impl Engine {
             layers: Vec::new(),
             digital,
             analog,
-            output: PadState::default(),
+            output: Output::default(),
+            prev: PadState::default(),
+            held_wheel: Vec::new(),
+            frame_seconds: DEFAULT_FRAME_SECONDS,
         }
     }
 
@@ -207,9 +221,14 @@ impl Engine {
         slot(&self.analog, handle.0).copied().unwrap_or_default()
     }
 
-    /// Virtual pad state, last update.
-    pub fn output(&self) -> &PadState {
+    /// Emulated devices, last update.
+    pub fn output(&self) -> &Output {
         &self.output
+    }
+
+    /// Seconds between updates, for speeds.
+    pub fn set_frame_seconds(&mut self, seconds: f32) {
+        self.frame_seconds = seconds.max(0.0);
     }
 
     fn body(&self, handle: SetHandle) -> Option<&ActionSet> {
@@ -228,7 +247,8 @@ impl Engine {
     pub fn update(&mut self, pad: &PadState) {
         self.digital.fill(DigitalData::default());
         self.analog.fill(AnalogData::default());
-        self.output = PadState::default();
+        self.output = Output::default();
+        let mut held = emulate::Held::new();
         let contexts: Vec<SetHandle> = self
             .current_set()
             .into_iter()
@@ -287,7 +307,12 @@ impl Engine {
             let Some(group) = self.config.group(group_id) else {
                 continue;
             };
-            emulate::apply(&mut self.output, pad, source_name, group);
+            let frame = emulate::Frame {
+                pad,
+                prev: &self.prev,
+                seconds: self.frame_seconds,
+            };
+            emulate::apply(&mut self.output, &mut held, &frame, source_name, group);
             eval_digital(
                 &self.digital_names,
                 &mut self.digital,
@@ -303,6 +328,15 @@ impl Engine {
                 ctx_name,
             );
         }
+
+        // Wheel ticks on press only.
+        self.output.wheel = held
+            .iter()
+            .filter(|h| !self.held_wheel.contains(h))
+            .map(|(_, dir)| dir)
+            .sum();
+        self.held_wheel = held;
+        self.prev = *pad;
     }
 }
 

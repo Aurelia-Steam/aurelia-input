@@ -14,7 +14,7 @@ pub mod pad;
 pub use binding::{Binding, Command};
 pub use config::{ConfigKind, ControllerConfig};
 pub use configset::{ConfigSet, Selection};
-pub use engine::Engine;
+pub use engine::{Engine, Output};
 pub use error::Error;
 pub use manifest::ActionManifest;
 pub use pad::{Button, Motion, PadState, Stick, Touch};

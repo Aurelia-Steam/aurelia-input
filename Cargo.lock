@@ -7,6 +7,7 @@ name = "aurelia-input"
 version = "0.1.0"
 dependencies = [
  "evdev",
+ "libc",
  "sdl3-sys",
 ]
 

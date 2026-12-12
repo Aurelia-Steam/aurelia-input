@@ -1,0 +1,75 @@
+use super::*;
+use crate::pad::{Button, Touch};
+
+const DESKTOP: &str = include_str!("fixtures/desktop.vdf");
+
+fn desktop() -> Engine {
+    Engine::new(ControllerConfig::parse(DESKTOP).unwrap())
+}
+
+fn touching(x: f32, y: f32) -> PadState {
+    PadState {
+        right_pad: Touch {
+            touched: true,
+            x,
+            y,
+        },
+        ..PadState::default()
+    }
+}
+
+#[test]
+fn key_press_holds_key() {
+    let mut e = desktop();
+    e.update(&PadState::default().with(Button::A));
+    assert_eq!(e.output().keys, ["SPACE"]);
+    e.update(&PadState::default());
+    assert!(e.output().keys.is_empty());
+}
+
+#[test]
+fn wheel_ticks_once_per_press() {
+    let mut e = desktop();
+    let held = PadState::default().with(Button::B);
+    e.update(&held);
+    assert_eq!(e.output().wheel, 1);
+    e.update(&held);
+    assert_eq!(e.output().wheel, 0);
+    e.update(&PadState::default());
+    e.update(&held);
+    assert_eq!(e.output().wheel, 1);
+}
+
+#[test]
+fn trackpad_moves_mouse_by_delta() {
+    let mut e = desktop();
+    e.update(&touching(0.0, 0.0));
+    // First touch only anchors.
+    assert_eq!(e.output().mouse, (0.0, 0.0));
+    e.update(&touching(0.1, 0.1));
+    let (dx, dy) = e.output().mouse;
+    let expected = 0.1 * PAD_PIXELS * 2.0;
+    assert!((dx - expected).abs() < 1e-3, "{dx}");
+    assert!((dy + expected).abs() < 1e-3, "{dy}");
+}
+
+#[test]
+fn trackpad_click_is_left_button() {
+    let mut e = desktop();
+    e.update(&touching(0.0, 0.0).with(Button::RightPadClick));
+    assert_eq!(e.output().mouse_buttons, ["LEFT"]);
+}
+
+#[test]
+fn stick_mouse_scales_with_frame_time() {
+    let mut e = desktop();
+    e.set_frame_seconds(0.5);
+    let pad = PadState {
+        left_stick: Stick { x: 1.0, y: 0.0 },
+        ..PadState::default()
+    };
+    e.update(&pad);
+    let (dx, dy) = e.output().mouse;
+    assert!((dx - STICK_PIXELS_PER_SECOND * 0.5).abs() < 1e-3, "{dx}");
+    assert_eq!(dy, 0.0);
+}
