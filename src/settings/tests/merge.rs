@@ -48,6 +48,6 @@ fn bad_values_are_refused() {
 #[test]
 fn floats_print_short() {
     let text = serde_json::to_string(&Settings::default()).unwrap();
-    assert!(text.contains("\"haptic_tick_distance\":0.18,"), "{text}");
+    assert!(text.contains("\"haptic_tick_distance\":0.09,"), "{text}");
     assert!(text.contains("\"stick_mouse_deadzone\":0.07,"), "{text}");
 }

@@ -257,9 +257,9 @@ pub const CLICK_PULSE_MICROS: u16 = 50000;
 pub fn pulse_micros(intensity: u8) -> u16 {
     match intensity {
         0 => 0,
-        1 => 200,
-        2 => 400,
-        3 => 700,
+        1 => 100,
+        2 => 200,
+        3 => 350,
         // Click, tuned on hardware.
         _ => CLICK_PULSE_MICROS,
     }

@@ -16,7 +16,7 @@ pub const SCROLL_STEP: f32 = std::f32::consts::PI / 12.0;
 /// Ignore angle near pad centre.
 const SCROLL_MIN_RADIUS: f32 = 0.3;
 /// Trackpad travel per haptic tick.
-pub const HAPTIC_TICK_DISTANCE: f32 = 0.18;
+pub const HAPTIC_TICK_DISTANCE: f32 = 0.09;
 /// Steam default: medium.
 const DEFAULT_HAPTIC_INTENSITY: u8 = 2;
 /// Click level, above Steam's 0–3.
