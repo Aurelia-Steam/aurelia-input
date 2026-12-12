@@ -59,9 +59,9 @@ pub const HAPTIC_PULSE_REPORT: u8 = 0x81;
 pub fn pulse_micros(intensity: u8) -> u16 {
     match intensity {
         0 => 0,
-        1 => 80,
-        2 => 160,
-        _ => 300,
+        1 => 120,
+        2 => 240,
+        _ => 450,
     }
 }
 

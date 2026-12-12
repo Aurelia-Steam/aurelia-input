@@ -12,7 +12,7 @@ pub const STICK_PIXELS_PER_SECOND: f32 = 1200.0;
 /// Stick mouse ignores this deflection.
 pub const STICK_MOUSE_DEADZONE: f32 = 0.01;
 /// Trackpad travel per haptic tick.
-pub const HAPTIC_TICK_DISTANCE: f32 = 0.06;
+pub const HAPTIC_TICK_DISTANCE: f32 = 0.18;
 /// Steam default: medium.
 const DEFAULT_HAPTIC_INTENSITY: u8 = 2;
 
