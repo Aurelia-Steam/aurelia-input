@@ -298,10 +298,10 @@ pub const HAPTIC_TICK: u8 = 1;
 pub const TICK_GAIN_OFF: i8 = -40;
 /// Loudest allowed tick gain.
 pub const TICK_GAIN_MAX: i8 = 12;
-/// Steam's tick gain, our zero.
+/// Steam's tick gain, our default.
 pub const STEAM_TICK_GAIN_DB: i8 = -7;
 
-/// Firmware gain from Steam-relative setting.
+/// Tick gain for an intensity.
 pub fn tick_gain_db(intensity: u8, medium: i8) -> Option<i8> {
     if intensity == 0 || medium <= TICK_GAIN_OFF {
         return None;
@@ -313,7 +313,6 @@ pub fn tick_gain_db(intensity: u8, medium: i8) -> Option<i8> {
     };
     Some(
         medium
-            .saturating_add(STEAM_TICK_GAIN_DB)
             .saturating_add(offset)
             .clamp(TICK_GAIN_OFF + 1, TICK_GAIN_MAX),
     )

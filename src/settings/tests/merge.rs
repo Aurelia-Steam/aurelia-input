@@ -49,7 +49,7 @@ fn bad_values_are_refused() {
 fn floats_print_short() {
     let text = serde_json::to_string(&Settings::default()).unwrap();
     assert!(
-        text.contains("\"haptic_tick_distance\":{\"left\":0.09,\"right\":0.09},"),
+        text.contains("\"haptic_tick_distance\":{\"left\":0.15,\"right\":0.09},"),
         "{text}"
     );
     assert!(text.contains("\"stick_mouse_deadzone\":0.07,"), "{text}");
@@ -62,7 +62,7 @@ fn tick_gain_merges_per_side() {
         .merged(&json!({ "trackpad_tick_gain_db": { "left": -12 } }))
         .unwrap();
     assert_eq!(next.trackpad_tick_gain_db.left, -12);
-    assert_eq!(next.trackpad_tick_gain_db.right, 0);
+    assert_eq!(next.trackpad_tick_gain_db.right, -7);
     let err = base
         .merged(&json!({ "trackpad_tick_gain_db": { "right": 20 } }))
         .unwrap_err();

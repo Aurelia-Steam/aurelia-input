@@ -21,6 +21,8 @@ pub const SCROLL_STEP: f32 = std::f32::consts::PI / 12.0;
 const SCROLL_MIN_RADIUS: f32 = 0.3;
 /// Trackpad travel per haptic tick.
 pub const HAPTIC_TICK_DISTANCE: f32 = 0.09;
+/// Left pad default, Steam's spacing.
+pub const LEFT_HAPTIC_TICK_DISTANCE: f32 = 0.15;
 /// Steam default: medium.
 const DEFAULT_HAPTIC_INTENSITY: u8 = 2;
 /// Click level, above Steam's 0–3.
@@ -66,7 +68,7 @@ impl<'de> serde::Deserialize<'de> for TickDistance {
         Ok(match Either::deserialize(d)? {
             Either::One(v) => Self::both(v),
             Either::Two { left, right } => Self {
-                left: left.unwrap_or(HAPTIC_TICK_DISTANCE),
+                left: left.unwrap_or(LEFT_HAPTIC_TICK_DISTANCE),
                 right: right.unwrap_or(HAPTIC_TICK_DISTANCE),
             },
         })
@@ -100,7 +102,10 @@ impl Default for Tuning {
     fn default() -> Self {
         Self {
             stick_mouse_deadzone: STICK_MOUSE_DEADZONE,
-            haptic_tick_distance: TickDistance::both(HAPTIC_TICK_DISTANCE),
+            haptic_tick_distance: TickDistance {
+                left: LEFT_HAPTIC_TICK_DISTANCE,
+                right: HAPTIC_TICK_DISTANCE,
+            },
             scroll_step_degrees: SCROLL_STEP.to_degrees(),
             stick_pixels_per_second: STICK_PIXELS_PER_SECOND,
             pad_pixels: PAD_PIXELS,

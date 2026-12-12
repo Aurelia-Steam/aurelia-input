@@ -12,11 +12,20 @@ pub const POPUP_MS: u32 = 4000;
 pub const DESKTOP_LAYOUT: &str = "desktop";
 
 /// Medium tick gain per trackpad, dB.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TickGain {
     pub left: i8,
     pub right: i8,
+}
+
+impl Default for TickGain {
+    fn default() -> Self {
+        Self {
+            left: crate::device::STEAM_TICK_GAIN_DB,
+            right: crate::device::STEAM_TICK_GAIN_DB,
+        }
+    }
 }
 
 /// Mode popup on screen.

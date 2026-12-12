@@ -89,8 +89,8 @@ impl Default for Tones {
             raw_side: None,
             grip_strength: 0.5,
             grip_ms: 300,
-            tick_gain: [0; 2],
-            tick_spacing: [0.09, 0.09],
+            tick_gain: [aurelia_input::device::STEAM_TICK_GAIN_DB; 2],
+            tick_spacing: [0.15, 0.09],
             probe_id: 0,
             probe_gain: 0,
             play_on_release: true,
@@ -457,7 +457,7 @@ impl Tones {
                 ui.spacing_mut().slider_width = FEEL_WIDTH - 90.0;
                 ui.label(RichText::new(name).strong());
                 ui.add_space(4.0);
-                ui.label("Tick strength (dB vs Steam, −40 = off)");
+                ui.label("Tick strength (Steam: −7 dB, −40 = off)");
                 let r = ui.add(
                     egui::Slider::new(&mut self.tick_gain[i], TICK_GAIN_OFF..=TICK_GAIN_MAX)
                         .suffix(" dB"),
