@@ -1,15 +1,18 @@
 //! SDL3 gamepad backend.
 
+use std::cell::{Cell, OnceCell};
 use std::ffi::{CStr, c_char};
+use std::fs::{File, OpenOptions};
+use std::io::Write;
 
 use sdl3_sys::error::SDL_GetError;
 use sdl3_sys::gamepad::{
     SDL_CloseGamepad, SDL_Gamepad, SDL_GamepadAxis, SDL_GamepadButton, SDL_GamepadHasSensor,
-    SDL_GetGamepadAxis, SDL_GetGamepadButton, SDL_GetGamepadName, SDL_GetGamepadProduct,
-    SDL_GetGamepadProductVersion, SDL_GetGamepadSensorData, SDL_GetGamepadTouchpadFinger,
-    SDL_GetGamepadVendor, SDL_GetGamepads, SDL_GetNumGamepadTouchpads, SDL_OpenGamepad,
-    SDL_RumbleGamepad, SDL_SendGamepadEffect, SDL_SetGamepadEventsEnabled,
-    SDL_SetGamepadSensorEnabled, SDL_UpdateGamepads,
+    SDL_GetGamepadAxis, SDL_GetGamepadButton, SDL_GetGamepadName, SDL_GetGamepadPath,
+    SDL_GetGamepadProduct, SDL_GetGamepadProductVersion, SDL_GetGamepadSensorData,
+    SDL_GetGamepadTouchpadFinger, SDL_GetGamepadVendor, SDL_GetGamepads,
+    SDL_GetNumGamepadTouchpads, SDL_OpenGamepad, SDL_RumbleGamepad, SDL_SendGamepadEffect,
+    SDL_SetGamepadEventsEnabled, SDL_SetGamepadSensorEnabled, SDL_UpdateGamepads,
 };
 use sdl3_sys::hints::{
     SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, SDL_HINT_NO_SIGNAL_HANDLERS, SDL_SetHint,
@@ -19,12 +22,9 @@ use sdl3_sys::joystick::{SDL_JoystickID, SDL_SetJoystickEventsEnabled};
 use sdl3_sys::sensor::{SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO, SDL_SensorType};
 use sdl3_sys::stdinc::SDL_free;
 
-use super::{
-    SDL_BUTTON_COUNT, pad_from_raw, pulse_micros, pulse_report, tick_rumble, touch_from_sdl,
-};
-use crate::engine::{Haptic, PadSide};
+use super::{SDL_BUTTON_COUNT, pad_from_raw, pulse_micros, pulse_report, touch_from_sdl};
+use crate::engine::Haptic;
 use crate::pad::{Motion, PadState, Touch};
-use std::cell::Cell;
 
 /// One connected controller.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +35,8 @@ pub struct ControllerInfo {
     pub vendor: u16,
     pub product: u16,
     pub version: u16,
+    /// Backend path, e.g. /dev/hidraw2.
+    pub path: String,
     pub touchpads: i32,
     /// Gyro and accelerometer both on.
     pub motion: bool,
@@ -50,8 +52,10 @@ pub enum Change {
 struct Open {
     info: ControllerInfo,
     handle: *mut SDL_Gamepad,
-    /// Raw pulses rejected once.
+    /// SDL rejected raw pulses once.
     no_pulse: Cell<bool>,
+    /// hid-steam node for pulse fallback.
+    hidraw: OnceCell<Option<File>>,
 }
 
 /// All controllers SDL can see.
@@ -125,6 +129,7 @@ impl Controllers {
                     vendor: SDL_GetGamepadVendor(handle),
                     product: SDL_GetGamepadProduct(handle),
                     version: SDL_GetGamepadProductVersion(handle),
+                    path: text(SDL_GetGamepadPath(handle)),
                     touchpads: SDL_GetNumGamepadTouchpads(handle),
                     motion: enable(handle, SDL_SENSOR_GYRO) & enable(handle, SDL_SENSOR_ACCEL),
                 }
@@ -134,6 +139,7 @@ impl Controllers {
                 info,
                 handle,
                 no_pulse: Cell::new(false),
+                hidraw: OnceCell::new(),
             });
         }
         changes
@@ -184,8 +190,8 @@ impl Controllers {
         if on == 0 {
             return false;
         }
+        let report = pulse_report(haptic.side, on, 0, 1);
         if !open.no_pulse.get() {
-            let report = pulse_report(haptic.side, on, 0, 1);
             // SAFETY: handle open; buffer outlives call.
             let sent = unsafe {
                 SDL_SendGamepadEffect(open.handle, report.as_ptr().cast(), report.len() as i32)
@@ -196,12 +202,7 @@ impl Controllers {
             // SDL 3.4 lacks Triton pulses.
             open.no_pulse.set(true);
         }
-        let (strength, ms) = tick_rumble(haptic.intensity);
-        let (low, high) = match haptic.side {
-            PadSide::Left => (strength, 0.0),
-            PadSide::Right => (0.0, strength),
-        };
-        self.rumble(id, low, high, ms)
+        open.hidraw_write(&report)
     }
 
     /// Rumble both motors, 0 to 1.
@@ -212,6 +213,21 @@ impl Controllers {
         let level = |v: f32| (v.clamp(0.0, 1.0) * f32::from(u16::MAX)) as u16;
         // SAFETY: handle stays open here.
         unsafe { SDL_RumbleGamepad(open.handle, level(low), level(high), ms) }
+    }
+}
+
+impl Open {
+    /// Write a report through hid-steam.
+    fn hidraw_write(&self, report: &[u8]) -> bool {
+        let file = self.hidraw.get_or_init(|| {
+            let path = &self.info.path;
+            if !path.starts_with("/dev/hidraw") {
+                return None;
+            }
+            OpenOptions::new().write(true).open(path).ok()
+        });
+        file.as_ref()
+            .is_some_and(|mut f| f.write_all(report).is_ok())
     }
 }
 

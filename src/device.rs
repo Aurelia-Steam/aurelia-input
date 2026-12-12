@@ -65,16 +65,6 @@ pub fn pulse_micros(intensity: u8) -> u16 {
     }
 }
 
-/// Rumble tick fallback: strength, ms.
-pub fn tick_rumble(intensity: u8) -> (f32, u32) {
-    match intensity {
-        0 => (0.0, 0),
-        1 => (0.25, 12),
-        2 => (0.45, 16),
-        _ => (0.7, 22),
-    }
-}
-
 /// Haptic pulse report bytes.
 pub fn pulse_report(side: crate::engine::PadSide, on_us: u16, off_us: u16, repeat: u16) -> [u8; 8] {
     // Side as hid-steam: 0 left.

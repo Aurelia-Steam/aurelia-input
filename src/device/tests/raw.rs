@@ -90,11 +90,3 @@ fn pulse_report_layout() {
     assert_eq!(pulse_micros(0), 0);
     assert!(pulse_micros(3) > pulse_micros(1));
 }
-
-#[test]
-fn tick_rumble_grows_with_intensity() {
-    assert_eq!(tick_rumble(0), (0.0, 0));
-    let (low, _) = tick_rumble(1);
-    let (high, _) = tick_rumble(3);
-    assert!(high > low);
-}

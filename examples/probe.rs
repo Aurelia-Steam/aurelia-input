@@ -49,8 +49,8 @@ fn main() {
                 }
                 Change::Added(c) => {
                     println!(
-                        "+ {} {:04x}:{:04x} id {} touchpads {} motion {}",
-                        c.name, c.vendor, c.product, c.id, c.touchpads, c.motion
+                        "+ {} {:04x}:{:04x} id {} path {} touchpads {} motion {}",
+                        c.name, c.vendor, c.product, c.id, c.path, c.touchpads, c.motion
                     );
                     pads.rumble(c.id, 0.5, 0.5, 200);
                     if pulse_test {
