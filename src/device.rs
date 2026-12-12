@@ -134,21 +134,27 @@ pub fn tone_report(tone: Tone) -> [u8; 10] {
 pub const CHIME_CLICK_MICROS: u16 = 20000;
 /// Pause between click and beep.
 pub const CHIME_GAP_MS: u64 = 50;
-/// Desktop chime: C, by ear.
-pub const CHIME_DESKTOP_HZ: u16 = 1040;
-/// Gamepad chime: D, by ear.
-pub const CHIME_GAMEPAD_HZ: u16 = 2160;
+/// Desktop chime: B5, tuned by ear.
+pub const CHIME_DESKTOP_HZ: u16 = 988;
+/// Gamepad chime: B6, tuned by ear.
+pub const CHIME_GAMEPAD_HZ: u16 = 1976;
 /// Chime length.
-pub const CHIME_MS: u16 = 135;
+pub const CHIME_MS: u16 = 70;
+/// Chime gain below full scale.
+pub const CHIME_GAIN_DB: i8 = -15;
+/// Chime LFO rate.
+pub const CHIME_LFO_HZ: u16 = 988;
+/// Chime LFO depth.
+pub const CHIME_LFO_DEPTH: u8 = 40;
 
-/// Steady chime beep, both pads.
+/// Chime beep, both pads.
 pub fn chime_report(hz: u16) -> [u8; 10] {
     tone_report(Tone {
-        gain_db: 0,
+        gain_db: CHIME_GAIN_DB,
         hz,
         duration_ms: CHIME_MS,
-        lfo_hz: 0,
-        lfo_depth: 0,
+        lfo_hz: CHIME_LFO_HZ,
+        lfo_depth: CHIME_LFO_DEPTH,
     })
 }
 

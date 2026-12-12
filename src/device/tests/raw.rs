@@ -126,10 +126,8 @@ fn tone_report_layout() {
 }
 
 #[test]
-fn chimes_are_steady_mode_beeps() {
+fn chimes_match_tuner_bytes() {
     assert_ne!(CHIME_DESKTOP_HZ, CHIME_GAMEPAD_HZ);
-    let r = chime_report(CHIME_DESKTOP_HZ);
-    assert_eq!(r[..2], [0x83, BOTH_PADS]);
-    assert_eq!(u16::from_le_bytes([r[3], r[4]]), CHIME_DESKTOP_HZ);
-    assert_eq!(u16::from_le_bytes([r[5], r[6]]), CHIME_MS);
+    let r = chime_report(CHIME_GAMEPAD_HZ);
+    assert_eq!(r, [0x83, 3, 0xf1, 0xb8, 0x07, 0x46, 0, 0xdc, 0x03, 0x28]);
 }

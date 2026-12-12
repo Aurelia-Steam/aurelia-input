@@ -14,7 +14,6 @@ PULSE_REPORT = 0x81
 SIDES = {"both": 3, "left": 1, "right": 2}
 NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 MIN_HZ, MAX_HZ = 50, 8000
-PRESETS = [("Desktop 1040", 1040), ("Gamepad 2160", 2160)]
 
 
 def note_name(hz):
@@ -44,15 +43,15 @@ class Tuner:
     def __init__(self, root):
         self.root = root
         root.title("Triton tone tuner")
-        self.hz = tk.DoubleVar(value=1040)
-        self.hz_text = tk.StringVar(value="1040")
+        self.hz = tk.DoubleVar(value=988)
+        self.hz_text = tk.StringVar(value="988")
         self.note = tk.StringVar()
-        self.ms = tk.IntVar(value=135)
-        self.gain = tk.IntVar(value=0)
-        self.lfo_hz = tk.IntVar(value=0)
-        self.lfo_depth = tk.IntVar(value=0)
+        self.ms = tk.IntVar(value=70)
+        self.gain = tk.IntVar(value=-15)
+        self.lfo_hz = tk.IntVar(value=988)
+        self.lfo_depth = tk.IntVar(value=40)
         self.kind = tk.StringVar(value="tone")
-        self.end_hz = tk.IntVar(value=2160)
+        self.end_hz = tk.IntVar(value=1976)
         self.click = tk.BooleanVar(value=True)
         self.click_us = tk.IntVar(value=20000)
         self.gap_ms = tk.IntVar(value=50)
@@ -61,9 +60,9 @@ class Tuner:
         nodes = controller_nodes()
         self.path = tk.StringVar(value="/dev/hidraw2" if "/dev/hidraw2" in nodes else nodes[0])
         self.status = tk.StringVar(value="ready")
-        self.slots = {"Desktop": tk.StringVar(value="1040"), "Gamepad": tk.StringVar(value="2160")}
+        self.slots = {"Desktop": tk.StringVar(value="988"), "Gamepad": tk.StringVar(value="1976")}
         self.build(nodes)
-        self.set_hz(1040)
+        self.set_hz(988)
 
     def build(self, nodes):
         f = ttk.Frame(self.root, padding=12)
