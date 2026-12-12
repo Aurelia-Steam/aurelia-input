@@ -93,6 +93,46 @@ fn side_byte(side: crate::engine::PadSide) -> u8 {
     }
 }
 
+/// Triton haptic command output report.
+pub const HAPTIC_COMMAND_REPORT: u8 = 0x82;
+/// Triton haptic script output report.
+pub const HAPTIC_SCRIPT_REPORT: u8 = 0x85;
+
+/// Built-in haptic effect by number.
+pub fn command_report(side: u8, command: u8, gain_db: i8) -> [u8; 4] {
+    let [gain] = gain_db.to_le_bytes();
+    [HAPTIC_COMMAND_REPORT, side, command, gain]
+}
+
+/// Stored haptic script by id.
+pub fn script_report(side: u8, script: u8, gain_db: i8) -> [u8; 4] {
+    let [gain] = gain_db.to_le_bytes();
+    [HAPTIC_SCRIPT_REPORT, side, script, gain]
+}
+
+/// Feature report size, report id included.
+pub const FEATURE_REPORT_BYTES: usize = 64;
+/// Set settings feature message.
+pub const SET_SETTINGS: u8 = 0x87;
+/// Steam button brightness, percent.
+pub const SETTING_LED_USER_BRIGHTNESS: u8 = 45;
+
+/// Settings write, as SDL builds it.
+pub fn settings_report(settings: &[(u8, u16)]) -> [u8; FEATURE_REPORT_BYTES] {
+    let mut out = [0u8; FEATURE_REPORT_BYTES];
+    out[0] = 1;
+    out[1] = SET_SETTINGS;
+    // Three bytes per setting.
+    let fits = (FEATURE_REPORT_BYTES - 3) / 3;
+    let settings = &settings[..settings.len().min(fits)];
+    out[2] = (settings.len() * 3) as u8;
+    for (i, &(num, value)) in settings.iter().enumerate() {
+        let [lo, hi] = value.to_le_bytes();
+        out[3 + i * 3..6 + i * 3].copy_from_slice(&[num, lo, hi]);
+    }
+    out
+}
+
 /// Triton LFO tone output report.
 pub const HAPTIC_TONE_REPORT: u8 = 0x83;
 /// Side byte for both pads.

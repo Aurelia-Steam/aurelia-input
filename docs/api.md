@@ -169,7 +169,7 @@ Params are a JSON object; `{}` or omitted when none are needed.
 | Method | Params | Result |
 |---|---|---|
 | `hello` | — | name, version, protocol, schema, topics |
-| `status` | — | `mode`, `desktop_layout`, `gamepad_layout` (resolved ids), `session`, `controllers`, `capture`, `virtual_devices`, `store` |
+| `status` | — | `mode`, `desktop_layout`, `gamepad_layout` (resolved ids), `session`, `controllers`, `capture`, `virtual_devices` (shared keyboard and mouse), `virtual_pads` (one per connected controller), `store` |
 | `schema.get` | — | the [schema](#schema) |
 | `controllers.list` | — | `[{id, name, vendor, product, path, touchpads, motion}]` |
 | `layouts.list` | — | `[{id, name, description?, origin}]` |
@@ -193,7 +193,9 @@ Params are a JSON object; `{}` or omitted when none are needed.
 | `haptics.chime` | `{mode?}` | `{played}`: plays the mode chime |
 | `haptics.pulse` | `{side: "left" \| "right", micros}` | `{played}` |
 | `haptics.tone` | `{hz, duration_ms?, gain_db?, lfo_hz?, lfo_depth?, side?, sweep_to?, click_micros?, gap_ms?}` | `{played, report}`: one free tone on the trackpad actuators, or a sweep up to `sweep_to`; `side` is `left`, `right`, `both` or a raw side byte; defaults 70 ms, −15 dB, both, no click |
-| `haptics.rumble` | `{low?, high?, ms?}` | `{played}`: grip motors, 0 to 1 each, default 300 ms |
+| `haptics.rumble` | `{low?, high?, ms?}` | `{played}`: grip motors (low = left grip, high = right grip), 0 to 1 each, default 300 ms |
+| `haptics.command` | `{id, side?, gain_db?}` | `{played, report}`: built-in haptic effect by number (report 0x82) |
+| `haptics.script` | `{id, side?, gain_db?}` | `{played, report}`: stored haptic script by id (report 0x85) |
 | `subscribe` / `unsubscribe` | `{topics: [..]}` | `{topics}`: this connection's topics |
 | `input.capture` | `{enabled}` | `{capture}` |
 | `daemon.quit` | — | `{quitting: true}` |
@@ -225,7 +227,7 @@ A session object looks like `{game, layout, pid, started, detected}`, where `lay
 }
 ```
 
-`gamepad_layout` is optional (no value means `passthrough`). Ranges are checked: for example `stick_mouse_deadzone` must be 0–0.9, `mode_hold_seconds` 0.1–10 and `popup.ms` 500–60000. Hand edits to `settings.json` take effect within a second.
+`gamepad_layout` is optional (no value means `passthrough`). `led_brightness` (0–100, optional) sets the Steam button LED on every controller as it connects; leave it out to keep the controller's own setting. Ranges are checked: for example `stick_mouse_deadzone` must be 0–0.9, `mode_hold_seconds` 0.1–10 and `popup.ms` 500–60000. Hand edits to `settings.json` take effect within a second.
 
 ### Schema
 

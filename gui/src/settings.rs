@@ -166,6 +166,23 @@ impl SettingsPage {
                             }
                         });
                     ui.end_row();
+                    ui.label("Steam button light");
+                    ui.horizontal(|ui| {
+                        let mut set = s.led_brightness.is_some();
+                        if ui
+                            .checkbox(&mut set, "")
+                            .on_hover_text("Off leaves the controller's own setting")
+                            .changed()
+                        {
+                            s.led_brightness = set.then_some(100);
+                            apply = true;
+                        }
+                        if let Some(b) = s.led_brightness.as_mut() {
+                            let r = ui.add(egui::Slider::new(b, 0..=100).suffix(" %"));
+                            apply |= r.drag_stopped() || (r.changed() && !r.dragged());
+                        }
+                    });
+                    ui.end_row();
                     ui.label("Mode popup");
                     ui.horizontal(|ui| {
                         apply |= ui.checkbox(&mut s.popup.enabled, "").changed();
@@ -213,7 +230,13 @@ impl SettingsPage {
             }
         });
         if apply {
-            let patch = serde_json::to_value(&*s).unwrap_or_default();
+            let mut patch = serde_json::to_value(&*s).unwrap_or_default();
+            // Null clears; absent keeps old.
+            for key in ["gamepad_layout", "led_brightness"] {
+                if patch.get(key).is_none() {
+                    patch[key] = serde_json::Value::Null;
+                }
+            }
             match conn.get::<Settings>("settings.set", patch) {
                 Ok(next) => {
                     *s = next;

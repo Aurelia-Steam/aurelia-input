@@ -86,11 +86,8 @@ struct Slot {
     /// Inputs held last frame.
     held: BTreeSet<(&'static str, &'static str)>,
     last_state: Option<Instant>,
-}
-
-struct Devices {
-    pad: VirtualPad,
-    desktop: VirtualDesktop,
+    /// This controller's own virtual pad.
+    pad: Option<VirtualPad>,
 }
 
 fn now_secs() -> u64 {
@@ -124,6 +121,23 @@ fn pad_json(pad: &PadState) -> Value {
     })
 }
 
+/// Union keys, sum motion.
+fn merge_desktop(acc: &mut Output, out: &Output) {
+    for k in &out.keys {
+        if !acc.keys.contains(k) {
+            acc.keys.push(k.clone());
+        }
+    }
+    for b in &out.mouse_buttons {
+        if !acc.mouse_buttons.contains(b) {
+            acc.mouse_buttons.push(b.clone());
+        }
+    }
+    acc.wheel += out.wheel;
+    acc.mouse.0 += out.mouse.0;
+    acc.mouse.1 += out.mouse.1;
+}
+
 fn process_alive(pid: u32) -> bool {
     std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
@@ -133,7 +147,8 @@ struct Daemon {
     settings: Settings,
     settings_seen: Option<SystemTime>,
     pads: Controllers,
-    devices: Option<Devices>,
+    /// Shared keyboard and mouse.
+    desktop: Option<VirtualDesktop>,
     switch: ModeSwitch,
     desktop_id: String,
     desktop_config: ControllerConfig,
@@ -157,20 +172,16 @@ pub fn run(options: Options) -> Result<(), String> {
     let socket = options.socket.unwrap_or_else(rpc::socket_path);
     let (_socket_file, incoming) = server::listen(&socket)?;
     let pads = Controllers::init()?;
-    let devices = match VirtualPad::create().and_then(|pad| Ok((pad, VirtualDesktop::create()?))) {
-        Ok((pad, desktop)) => Some(Devices { pad, desktop }),
-        Err(e) => {
-            eprintln!("aurelia-input: virtual devices unavailable: {e}");
-            None
-        }
-    };
+    let desktop = VirtualDesktop::create()
+        .inspect_err(|e| eprintln!("aurelia-input: virtual desktop unavailable: {e}"))
+        .ok();
     let mut daemon = Daemon {
         settings_seen: store.settings_modified(),
         store,
         switch: ModeSwitch::new(settings.start_mode),
         settings,
         pads,
-        devices,
+        desktop,
         desktop_id: String::new(),
         desktop_config: ControllerConfig::default(),
         gamepad_id: PASSTHROUGH.into(),
@@ -295,8 +306,14 @@ impl Daemon {
                 Change::Added(c) if is_virtual(c.vendor, c.product, c.version) => {}
                 Change::Added(c) => {
                     eprintln!("aurelia-input: + {} ({})", c.name, c.path);
-                    let slot = self.new_slot();
+                    let mut slot = self.new_slot();
+                    slot.pad = VirtualPad::create()
+                        .inspect_err(|e| eprintln!("aurelia-input: virtual pad unavailable: {e}"))
+                        .ok();
                     self.slots.insert(c.id, slot);
+                    if let Some(b) = self.settings.led_brightness {
+                        self.pads.set_led_brightness(c.id, b);
+                    }
                     changed = true;
                 }
                 Change::Removed(id) => {
@@ -312,6 +329,7 @@ impl Daemon {
             self.tray_controllers();
         }
         let capture = self.capturing();
+        let mut desktop = Output::default();
         for id in self.real_ids() {
             let Some(raw) = self.pads.state(id) else {
                 continue;
@@ -345,24 +363,26 @@ impl Daemon {
             };
             // Binding UI holds outputs neutral.
             let out = if capture { Output::default() } else { out };
-            self.send(&out);
+            self.send_pad(id, &out.pad);
+            merge_desktop(&mut desktop, &out);
+        }
+        if let Some(device) = self.desktop.as_mut()
+            && let Err(e) = device.send(&desktop)
+        {
+            eprintln!("aurelia-input: virtual desktop: {e}");
         }
     }
 
-    fn send(&mut self, out: &Output) {
-        let Some(devices) = self.devices.as_mut() else {
+    /// Own pad out, its rumble back.
+    fn send_pad(&mut self, id: u32, pad: &PadState) {
+        let Some(device) = self.slots.get_mut(&id).and_then(|s| s.pad.as_mut()) else {
             return;
         };
-        if let Err(e) = devices.pad.send(&out.pad) {
+        if let Err(e) = device.send(pad) {
             eprintln!("aurelia-input: virtual pad: {e}");
         }
-        if let Err(e) = devices.desktop.send(out) {
-            eprintln!("aurelia-input: virtual desktop: {e}");
-        }
-        if let Ok(Some(r)) = devices.pad.poll_rumble() {
-            for id in self.real_ids() {
-                self.pads.rumble(id, r.low, r.high, r.ms);
-            }
+        if let Ok(Some(r)) = device.poll_rumble() {
+            self.pads.rumble(id, r.low, r.high, r.ms);
         }
     }
 
@@ -420,6 +440,7 @@ impl Daemon {
             gamepad: self.gamepad_config.as_ref().map(tuned),
             held: BTreeSet::new(),
             last_state: None,
+            pad: None,
         }
     }
 
@@ -462,10 +483,14 @@ impl Daemon {
             .layout(&self.gamepad_id)
             .ok()
             .map(|l| l.to_config());
+        // Keep pads; swap engines only.
         let ids: Vec<u32> = self.slots.keys().copied().collect();
         for id in ids {
-            let slot = self.new_slot();
-            self.slots.insert(id, slot);
+            let fresh = self.new_slot();
+            if let Some(slot) = self.slots.get_mut(&id) {
+                slot.desktop = fresh.desktop;
+                slot.gamepad = fresh.gamepad;
+            }
         }
         self.tray_detail();
     }
@@ -475,6 +500,11 @@ impl Daemon {
         self.switch.set_hold_seconds(s.mode_hold_seconds);
         self.pads.set_chime(s.chime);
         self.pads.set_click_micros(s.click_pulse_micros);
+        if let Some(b) = s.led_brightness {
+            for id in self.real_ids() {
+                self.pads.set_led_brightness(id, b);
+            }
+        }
         #[cfg(feature = "tray")]
         if let Some(tray) = self.tray.as_mut() {
             tray.set_popup(s.popup);
@@ -647,7 +677,8 @@ impl Daemon {
             "session": self.session_json(),
             "controllers": self.controllers_json(),
             "capture": self.capturing(),
-            "virtual_devices": self.devices.is_some(),
+            "virtual_devices": self.desktop.is_some(),
+            "virtual_pads": self.slots.values().filter(|s| s.pad.is_some()).count(),
             "store": self.store.root(),
         })
     }
@@ -795,6 +826,21 @@ impl Daemon {
                     .filter(|&id| self.pads.rumble(id, r.low, r.high, r.ms))
                     .count();
                 Ok(json!({ "played": played }))
+            }
+            "haptics.command" | "haptics.script" => {
+                let r: RawHaptic = rpc::params(p)?;
+                let side = side_byte(&r.side)?;
+                let report = if request.method == "haptics.command" {
+                    crate::device::command_report(side, r.id, r.gain_db)
+                } else {
+                    crate::device::script_report(side, r.id, r.gain_db)
+                };
+                let played = self
+                    .real_ids()
+                    .into_iter()
+                    .filter(|&id| self.pads.send_report(id, &report))
+                    .count();
+                Ok(json!({ "played": played, "report": hex(&report) }))
             }
             "haptics.tone" => {
                 let t: ToneParams = rpc::params(p)?;
@@ -1004,15 +1050,7 @@ fn rumble_ms() -> u32 {
 
 impl ToneParams {
     fn report(&self) -> Result<Vec<u8>, RpcError> {
-        let side: u8 = match (&self.side, self.side.as_u64()) {
-            (_, Some(raw)) => {
-                u8::try_from(raw).map_err(|_| RpcError::params("side byte 0..255"))?
-            }
-            (Value::String(s), _) if s == "left" => 1,
-            (Value::String(s), _) if s == "right" => 2,
-            (Value::String(s), _) if s == "both" => 3,
-            (other, _) => return Err(RpcError::params(format!("side {other}"))),
-        };
+        let side = side_byte(&self.side)?;
         if !(20..=20000).contains(&self.hz) || self.duration_ms == 0 || self.duration_ms > 5000 {
             return Err(RpcError::params("hz 20..20000, duration_ms 1..5000"));
         }
@@ -1037,6 +1075,28 @@ impl ToneParams {
         report[1] = side;
         Ok(report)
     }
+}
+
+/// left, right, both, or raw byte.
+fn side_byte(side: &Value) -> Result<u8, RpcError> {
+    match (side, side.as_u64()) {
+        (_, Some(raw)) => u8::try_from(raw).map_err(|_| RpcError::params("side byte 0..255")),
+        (Value::String(s), _) if s == "left" => Ok(1),
+        (Value::String(s), _) if s == "right" => Ok(2),
+        (Value::String(s), _) if s == "both" => Ok(3),
+        (other, _) => Err(RpcError::params(format!("side {other}"))),
+    }
+}
+
+/// Command or script by number.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawHaptic {
+    id: u8,
+    #[serde(default = "both")]
+    side: Value,
+    #[serde(default)]
+    gain_db: i8,
 }
 
 fn hex(bytes: &[u8]) -> String {

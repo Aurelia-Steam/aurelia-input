@@ -47,6 +47,9 @@ pub struct Settings {
     /// Gamepad layout outside sessions.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gamepad_layout: Option<String>,
+    /// Steam button LED, 0 to 100.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub led_brightness: Option<u8>,
 }
 
 impl Default for Settings {
@@ -60,6 +63,7 @@ impl Default for Settings {
             start_mode: Mode::Gamepad,
             desktop_layout: DESKTOP_LAYOUT.into(),
             gamepad_layout: None,
+            led_brightness: None,
         }
     }
 }
@@ -73,6 +77,9 @@ impl Settings {
         }
         if !(500..=60000).contains(&self.popup.ms) {
             out.push("popup.ms must be 500..60000".into());
+        }
+        if self.led_brightness.is_some_and(|b| b > 100) {
+            out.push("led_brightness must be 0..100".into());
         }
         if !(20..=20000).contains(&self.chime.desktop_hz)
             || !(20..=20000).contains(&self.chime.gamepad_hz)

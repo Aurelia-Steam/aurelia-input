@@ -263,6 +263,26 @@ impl Controllers {
         left || right
     }
 
+    /// Any output report, sent now.
+    pub fn send_report(&self, id: u32, report: &[u8]) -> bool {
+        self.open
+            .iter()
+            .find(|o| o.info.id == id)
+            .is_some_and(|open| open.send_effect(report))
+    }
+
+    /// Steam button brightness, 0 to 100.
+    pub fn set_led_brightness(&self, id: u32, percent: u8) -> bool {
+        let report = crate::device::settings_report(&[(
+            crate::device::SETTING_LED_USER_BRIGHTNESS,
+            percent.min(100).into(),
+        )]);
+        self.open
+            .iter()
+            .find(|o| o.info.id == id)
+            .is_some_and(|open| open.send_feature(&report))
+    }
+
     /// Raw report, optional click first.
     pub fn play_after_click(&self, id: u32, click_micros: u16, gap_ms: u16, report: &[u8]) -> bool {
         let Some(open) = self.open.iter().find(|o| o.info.id == id) else {
@@ -320,6 +340,35 @@ impl Open {
             self.no_pulse.set(true);
         }
         self.hidraw_write(report)
+    }
+
+    /// 64-byte feature report, SDL first.
+    fn send_feature(&self, report: &[u8]) -> bool {
+        // SAFETY: handle open; buffer outlives call.
+        let sent = unsafe {
+            SDL_SendGamepadEffect(self.handle, report.as_ptr().cast(), report.len() as i32)
+        };
+        sent || self.hidraw_feature(report)
+    }
+
+    /// HIDIOCSFEATURE on the hidraw node.
+    fn hidraw_feature(&self, report: &[u8]) -> bool {
+        use std::os::fd::AsRawFd;
+        let file = self.hidraw.get_or_init(|| {
+            let path = &self.info.path;
+            if !path.starts_with("/dev/hidraw") {
+                return None;
+            }
+            OpenOptions::new().write(true).open(path).ok()
+        });
+        let Some(file) = file.as_ref() else {
+            return false;
+        };
+        // _IOC(READ|WRITE, 'H', 6, len).
+        let request = (3u64 << 30) | ((report.len() as u64) << 16) | (u64::from(b'H') << 8) | 6;
+        // SAFETY: fd open; buffer is report.len().
+        let rc = unsafe { libc::ioctl(file.as_raw_fd(), request as _, report.as_ptr()) };
+        rc >= 0
     }
 
     /// Write a report through hid-steam.

@@ -55,6 +55,9 @@ pub struct Tones {
     raw_side: Option<u8>,
     grip_strength: f32,
     grip_ms: u32,
+    /// Built-in effect or script probe.
+    probe_id: u8,
+    probe_gain: i8,
     play_on_release: bool,
     desktop: u16,
     gamepad: u16,
@@ -82,6 +85,8 @@ impl Default for Tones {
             raw_side: None,
             grip_strength: 0.5,
             grip_ms: 300,
+            probe_id: 0,
+            probe_gain: 0,
             play_on_release: true,
             desktop: 988,
             gamepad: 1976,
@@ -404,6 +409,17 @@ impl Tones {
         };
     }
 
+    /// Command or script by number.
+    fn probe(&mut self, conn: &mut Conn, method: &str) {
+        let side = self.side().unwrap_or(json!("both"));
+        let params = json!({ "id": self.probe_id, "side": side, "gain_db": self.probe_gain });
+        self.status = match conn.call(method, params) {
+            Ok(r) if r["played"].as_u64() == Some(0) => "No controller to play on".into(),
+            Ok(r) => format!("Sent {}", r["report"].as_str().unwrap_or("")),
+            Err(e) => e,
+        };
+    }
+
     /// The four LRAs, as cards.
     fn actuators(&mut self, ui: &mut Ui, conn: &mut Conn) {
         ui.label(RichText::new("Actuators").strong());
@@ -463,6 +479,27 @@ impl Tones {
                         .monospace()
                         .color(egui::Color32::GRAY),
                 );
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Built-in effect").on_hover_text(
+                "Experimental: the controller's stored effects (0x82) and scripts (0x85)",
+            );
+            ui.add(
+                egui::DragValue::new(&mut self.probe_id)
+                    .range(0..=255)
+                    .prefix("#"),
+            );
+            ui.add(
+                egui::DragValue::new(&mut self.probe_gain)
+                    .range(-60..=20)
+                    .suffix(" dB"),
+            );
+            if ui.button("▶ Command").clicked() {
+                self.probe(conn, "haptics.command");
+            }
+            if ui.button("▶ Script").clicked() {
+                self.probe(conn, "haptics.script");
             }
         });
     }
