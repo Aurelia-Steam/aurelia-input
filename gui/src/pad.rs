@@ -19,15 +19,15 @@ const ASPECT: f32 = 0.684;
 /// Shift up; trigger tags touch top.
 const TOP: f32 = -0.036;
 
-// Aurelia logo golds, not Steam white.
-const BODY: Color32 = Color32::from_rgb(22, 18, 12);
-const LINE: Color32 = Color32::from_rgb(203, 154, 52);
-const FAINT: Color32 = Color32::from_rgb(110, 82, 28);
-const KEY: Color32 = Color32::from_rgb(30, 25, 16);
-const KEY_HOVER: Color32 = Color32::from_rgb(62, 49, 24);
+// Muted Aurelia golds, low contrast.
+const BODY: Color32 = Color32::from_rgb(33, 31, 28);
+const LINE: Color32 = Color32::from_rgb(150, 122, 70);
+const FAINT: Color32 = Color32::from_rgb(70, 62, 48);
+const KEY: Color32 = Color32::from_rgb(38, 35, 30);
+const KEY_HOVER: Color32 = Color32::from_rgb(60, 53, 40);
 /// Selected outline, labels.
-const PICKED: Color32 = Color32::from_rgb(255, 226, 150);
-const TEXT: Color32 = Color32::from_rgb(238, 222, 188);
+const PICKED: Color32 = Color32::from_rgb(214, 178, 110);
+const TEXT: Color32 = Color32::from_rgb(196, 184, 160);
 
 /// Front outline, clockwise, width units.
 const SILHOUETTE: &[(f32, f32)] = &[
@@ -999,7 +999,7 @@ impl Canvas {
     }
 
     fn line(&self) -> f32 {
-        self.len(0.0035).clamp(1.3, 2.2)
+        self.len(0.0026).clamp(1.0, 1.6)
     }
 }
 
@@ -1080,7 +1080,7 @@ fn body(p: &egui::Painter, cv: &Canvas, model: &Model) {
         p.add(Paint::mesh(mesh));
         p.add(PathShape::closed_line(
             outline,
-            PathStroke::new(cv.line() * 1.3, LINE),
+            PathStroke::new(cv.line(), LINE),
         ));
     }
     for line in model.contours {
