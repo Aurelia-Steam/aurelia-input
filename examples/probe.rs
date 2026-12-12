@@ -4,6 +4,7 @@
 //! Flags: --motion --virtual --pulse-test --pulse-scan
 //! Also: --desktop desktop.vdf
 //! Hold menu one second: switch modes.
+//! Feature tray: tray icon, mode popups.
 
 use std::time::{Duration, Instant};
 
@@ -44,8 +45,10 @@ fn main() {
     let mut last_actions = String::new();
     let mut last_output = String::new();
     let mut tick = Instant::now();
+    let mut ui = Ui::start(switch.mode());
+    ui.set_mode(switch.mode());
     println!("waiting for controllers, Ctrl+C quits");
-    loop {
+    'run: loop {
         let now = Instant::now();
         let seconds = now.duration_since(tick).as_secs_f32();
         tick = now;
@@ -70,11 +73,26 @@ fn main() {
                 Change::Removed(id) => println!("- id {id}"),
             }
         }
-        let ids: Vec<u32> = pads
+        let (ids, pad_names): (Vec<u32>, Vec<String>) = pads
             .list()
             .filter(|c| !is_virtual(c.vendor, c.product, c.version))
-            .map(|c| c.id)
-            .collect();
+            .map(|c| (c.id, c.name.clone()))
+            .unzip();
+        ui.set_controllers(pad_names);
+        for request in ui.requests() {
+            match request {
+                Menu::SetMode(mode) if mode != switch.mode() => {
+                    println!("   mode: {mode:?} (tray)");
+                    switch.set_mode(mode);
+                    ui.set_mode(mode);
+                    for &id in &ids {
+                        pads.mode_chime(id, mode);
+                    }
+                }
+                Menu::SetMode(_) => {}
+                Menu::Quit => break 'run,
+            }
+        }
         last.retain(|(id, _)| ids.contains(id));
         for id in ids {
             let Some(raw) = pads.state(id) else { continue };
@@ -82,6 +100,7 @@ fn main() {
             if let Some(mode) = switched {
                 println!("   mode: {mode:?}");
                 pads.mode_chime(id, mode);
+                ui.set_mode(mode);
             }
             let active = match switch.mode() {
                 Mode::Gamepad => mapped.as_mut(),
@@ -134,6 +153,75 @@ fn main() {
             }
         }
         std::thread::sleep(Duration::from_millis(8));
+    }
+    println!("quit from tray");
+}
+
+/// Tray menu choices.
+#[cfg_attr(not(all(feature = "tray", target_os = "linux")), allow(dead_code))]
+enum Menu {
+    SetMode(Mode),
+    Quit,
+}
+
+/// Tray icon, if the feature's on.
+#[cfg(all(feature = "tray", target_os = "linux"))]
+struct Ui(Option<aurelia_input::tray::Tray>);
+
+#[cfg(all(feature = "tray", target_os = "linux"))]
+impl Ui {
+    fn start(mode: Mode) -> Self {
+        match aurelia_input::tray::Tray::spawn(mode) {
+            Ok(tray) => {
+                println!("tray icon shown");
+                Self(Some(tray))
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                Self(None)
+            }
+        }
+    }
+
+    fn set_mode(&self, mode: Mode) {
+        if let Some(tray) = &self.0 {
+            tray.set_mode(mode);
+        }
+    }
+
+    fn set_controllers(&mut self, names: Vec<String>) {
+        if let Some(tray) = &mut self.0 {
+            tray.set_controllers(names);
+        }
+    }
+
+    fn requests(&self) -> Vec<Menu> {
+        use aurelia_input::tray::Request;
+        let Some(tray) = &self.0 else {
+            return Vec::new();
+        };
+        tray.requests()
+            .into_iter()
+            .map(|r| match r {
+                Request::SetMode(mode) => Menu::SetMode(mode),
+                Request::Quit => Menu::Quit,
+            })
+            .collect()
+    }
+}
+
+#[cfg(not(all(feature = "tray", target_os = "linux")))]
+struct Ui;
+
+#[cfg(not(all(feature = "tray", target_os = "linux")))]
+impl Ui {
+    fn start(_: Mode) -> Self {
+        Self
+    }
+    fn set_mode(&self, _: Mode) {}
+    fn set_controllers(&mut self, _: Vec<String>) {}
+    fn requests(&self) -> Vec<Menu> {
+        Vec::new()
     }
 }
 

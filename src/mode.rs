@@ -17,6 +17,33 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// Both modes, menu order.
+    pub const ALL: [Mode; 2] = [Mode::Gamepad, Mode::Desktop];
+
+    /// Short name for menus, popups.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Gamepad => "Gamepad",
+            Self::Desktop => "Desktop",
+        }
+    }
+
+    /// Freedesktop icon name.
+    pub fn icon_name(self) -> &'static str {
+        match self {
+            Self::Gamepad => "input-gaming",
+            Self::Desktop => "input-mouse",
+        }
+    }
+
+    /// What the controller drives.
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Gamepad => "Controller drives the virtual gamepad.",
+            Self::Desktop => "Controller drives mouse and keyboard.",
+        }
+    }
+
     pub fn toggled(self) -> Self {
         match self {
             Self::Gamepad => Self::Desktop,
@@ -53,6 +80,11 @@ impl ModeSwitch {
 
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    /// Set mode from elsewhere, e.g. tray.
+    pub fn set_mode(&mut self, mode: Mode) {
+        self.mode = mode;
     }
 
     /// Filter a frame; reports a switch.

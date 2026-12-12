@@ -2,7 +2,7 @@
 name = "aurelia-input"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88.0"
+rust-version = "1.89.0"
 license = "GPL-3.0-or-later"
 description = "Open Steam Input: reads Steam controller configs and answers ISteamInput without the Steam client"
 publish = false
@@ -15,11 +15,17 @@ sdl3-sys = { version = "0.7.4", default-features = false, features = ["use-pkg-c
 evdev = { version = "0.13.2", optional = true }
 libc = { version = "0.2", optional = true }
 
+# Tray icon and mode popups.
+ksni = { version = "0.3.9", default-features = false, features = ["async-io", "blocking"], optional = true }
+notify-rust = { version = "4.19.0", optional = true }
+
 [features]
 # Read real controllers via SDL3.
 sdl = ["dep:sdl3-sys"]
 # Virtual Xbox pad via uinput.
 uinput = ["dep:evdev", "dep:libc"]
+# Tray icon and mode popups.
+tray = ["dep:ksni", "dep:notify-rust"]
 
 [[example]]
 name = "probe"

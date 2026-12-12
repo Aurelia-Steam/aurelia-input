@@ -11,6 +11,8 @@ pub mod manifest;
 pub mod mode;
 pub mod output;
 pub mod pad;
+#[cfg(all(feature = "tray", target_os = "linux"))]
+pub mod tray;
 
 pub use binding::{Binding, Command};
 pub use config::{ConfigKind, ControllerConfig};
