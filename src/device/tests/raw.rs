@@ -89,5 +89,5 @@ fn pulse_report_layout() {
     assert_eq!(report, [0x81, 1, 0x02, 0x01, 0, 0, 1, 0]);
     assert_eq!(pulse_micros(0), 0);
     assert!(pulse_micros(3) > pulse_micros(1));
-    assert_eq!(pulse_micros(4), 3 * pulse_micros(3));
+    assert_eq!(pulse_micros(4), CLICK_PULSE_MICROS);
 }
