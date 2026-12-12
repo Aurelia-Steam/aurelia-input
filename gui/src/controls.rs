@@ -3,7 +3,7 @@
 use aurelia_input::Layout;
 use aurelia_input::layout::{Action, Bind, Setting, SourceMap, Trigger};
 use aurelia_input::output::keys::{KEYS, MOUSE_BUTTONS};
-use aurelia_input::schema::{self, Check, ModeInfo, input_alias};
+use aurelia_input::schema::{self, Check, ModeInfo, SettingInfo, input_alias};
 use egui::{Color32, RichText, Ui};
 use serde::Deserialize;
 use serde_json::json;
@@ -56,17 +56,26 @@ const RIGHT_STICK: Group = Group {
     only: &[],
 };
 
-const LEFT: &[Group] = &[
-    Group {
-        title: "D-Pad",
-        source: "dpad",
-        only: &[],
-    },
-    Group {
-        title: "Left Trackpad",
-        source: "left_trackpad",
-        only: &[],
-    },
+const DPAD: Group = Group {
+    title: "D-Pad",
+    source: "dpad",
+    only: &[],
+};
+
+const LEFT_PAD: Group = Group {
+    title: "Left Trackpad",
+    source: "left_trackpad",
+    only: &[],
+};
+
+const RIGHT_PAD: Group = Group {
+    title: "Right Trackpad",
+    source: "right_trackpad",
+    only: &[],
+};
+
+/// Small boxes, row under the controller.
+const BOTTOM: &[Group] = &[
     Group {
         title: "Left Trigger",
         source: "left_trigger",
@@ -81,14 +90,6 @@ const LEFT: &[Group] = &[
             "button_back_left",
             "button_menu",
         ],
-    },
-];
-
-const RIGHT: &[Group] = &[
-    Group {
-        title: "Right Trackpad",
-        source: "right_trackpad",
-        only: &[],
     },
     Group {
         title: "Right Trigger",
@@ -317,23 +318,23 @@ impl Controls {
                     ui.vertical(|ui| {
                         ui.set_width(side);
                         self.group(ui, &LEFT_STICK, live);
-                        for g in LEFT {
-                            self.group(ui, g, live);
-                        }
+                        self.group(ui, &LEFT_PAD, live);
                     });
                 });
                 ui.allocate_ui(egui::vec2(middle, 0.0), |ui| {
                     ui.vertical(|ui| {
                         ui.set_width(middle);
-                        let face = (side * 1.3).min(middle);
+                        let face = (side * 1.3).min((middle - gap) / 2.0);
                         ui.horizontal_top(|ui| {
-                            ui.add_space((middle - face) / 2.0);
-                            ui.allocate_ui(egui::vec2(face, 0.0), |ui| {
-                                ui.vertical(|ui| {
-                                    ui.set_width(face);
-                                    self.group(ui, &FACE, live);
+                            ui.add_space((middle - 2.0 * face - gap) / 2.0);
+                            for g in [&DPAD, &FACE] {
+                                ui.allocate_ui(egui::vec2(face, 0.0), |ui| {
+                                    ui.vertical(|ui| {
+                                        ui.set_width(face);
+                                        self.group(ui, g, live);
+                                    });
                                 });
-                            });
+                            }
                         });
                         ui.vertical_centered(|ui| {
                             ui.add_space(8.0);
@@ -372,11 +373,21 @@ impl Controls {
                     ui.vertical(|ui| {
                         ui.set_width(side);
                         self.group(ui, &RIGHT_STICK, live);
-                        for g in RIGHT {
-                            self.group(ui, g, live);
-                        }
+                        self.group(ui, &RIGHT_PAD, live);
                     });
                 });
+            });
+            ui.add_space(4.0);
+            let cell = (ui.available_width() - 3.0 * gap) / 4.0;
+            ui.horizontal_top(|ui| {
+                for g in BOTTOM {
+                    ui.allocate_ui(egui::vec2(cell, 0.0), |ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(cell);
+                            self.group(ui, g, live);
+                        });
+                    });
+                }
             });
         });
         self.bind_dialog(ui.ctx());
@@ -690,52 +701,18 @@ impl Controls {
         });
     }
 
+    /// Two settings per row.
     fn settings_rows(&mut self, ui: &mut Ui, source: &str, mode: &ModeInfo) {
         let Some(map) = self.layout.sources.get_mut(source) else {
             return;
         };
-        for s in mode.settings {
-            ui.vertical_centered(|ui| {
-                ui.label(RichText::new(s.label).size(12.0));
-            });
-            ui.horizontal(|ui| {
-                ui.spacing_mut().slider_width = (ui.available_width() - 84.0).max(60.0);
-                let set = map.settings.get(s.id).and_then(|v| match v {
-                    Setting::Number(n) => Some(*n),
-                    Setting::Text(_) => None,
-                });
-                let mut value = set.or(s.default).unwrap_or(s.min);
-                let changed = if s.choices.is_empty() {
-                    ui.add(egui::Slider::new(&mut value, s.min..=s.max))
-                        .changed()
-                } else {
-                    let text = match set {
-                        None if s.default.is_none() => "Same side".to_string(),
-                        _ => s
-                            .choices
-                            .iter()
-                            .find(|(v, _)| *v == value)
-                            .map_or(value.to_string(), |(_, l)| l.to_string()),
-                    };
-                    let mut changed = false;
-                    egui::ComboBox::from_id_salt((source, s.id))
-                        .selected_text(text)
-                        .show_ui(ui, |ui| {
-                            for (v, l) in s.choices {
-                                if ui.selectable_label(set == Some(*v), *l).clicked() {
-                                    value = *v;
-                                    changed = true;
-                                }
-                            }
-                        });
-                    changed
-                };
-                if changed {
-                    map.settings
-                        .insert(s.id.to_string(), Setting::Number(value));
-                }
-                if set.is_some() && ui.small_button("↺").on_hover_text("Default").clicked() {
-                    map.settings.remove(s.id);
+        for pair in mode.settings.chunks(2) {
+            ui.columns(2, |cols| {
+                for (ui, s) in cols.iter_mut().zip(pair) {
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new(s.label).size(11.0).color(Color32::GRAY));
+                        setting_cell(ui, map, source, s);
+                    });
                 }
             });
         }
@@ -1006,11 +983,71 @@ fn default_mode(source: &str, input: &str) -> Option<&'static ModeInfo> {
     })
 }
 
+/// One compact setting widget.
+fn setting_cell(ui: &mut Ui, map: &mut SourceMap, source: &str, s: &SettingInfo) {
+    ui.horizontal(|ui| {
+        let set = map.settings.get(s.id).and_then(|v| match v {
+            Setting::Number(n) => Some(*n),
+            Setting::Text(_) => None,
+        });
+        let mut value = set.or(s.default).unwrap_or(s.min);
+        let reset = if set.is_some() { 22.0 } else { 0.0 };
+        let width = ui.available_width() - reset;
+        let changed = if s.choices.is_empty() {
+            let speed = ((s.max - s.min) / 200.0).max(0.01);
+            ui.add_sized(
+                [width, 20.0],
+                egui::DragValue::new(&mut value)
+                    .range(s.min..=s.max)
+                    .speed(speed),
+            )
+            .changed()
+        } else {
+            let text = match set {
+                None if s.default.is_none() => "Same side".to_string(),
+                _ => s
+                    .choices
+                    .iter()
+                    .find(|(v, _)| *v == value)
+                    .map_or(value.to_string(), |(_, l)| l.to_string()),
+            };
+            let mut changed = false;
+            egui::ComboBox::from_id_salt((source, s.id))
+                .width(width - 8.0)
+                .selected_text(text)
+                .show_ui(ui, |ui| {
+                    for (v, l) in s.choices {
+                        if ui.selectable_label(set == Some(*v), *l).clicked() {
+                            value = *v;
+                            changed = true;
+                        }
+                    }
+                });
+            changed
+        };
+        if changed {
+            map.settings
+                .insert(s.id.to_string(), Setting::Number(value));
+        }
+        if set.is_some() && ui.small_button("↺").on_hover_text("Default").clicked() {
+            map.settings.remove(s.id);
+        }
+    });
+}
+
 fn group_title(source: &str, input: &str) -> &'static str {
-    LEFT.iter()
-        .chain(RIGHT)
-        .find(|g| g.source == source && (g.only.is_empty() || g.only.contains(&input)))
-        .map_or("Control", |g| g.title)
+    [
+        &LEFT_STICK,
+        &FACE,
+        &RIGHT_STICK,
+        &DPAD,
+        &LEFT_PAD,
+        &RIGHT_PAD,
+    ]
+    .into_iter()
+    .chain(BOTTOM)
+    .find(|g| g.source == source && (g.only.is_empty() || g.only.contains(&input)))
+    .map_or("Control", |g| g.title)
 }
 
 fn result_text(r: Result<serde_json::Value, String>, ok: &str) -> (bool, String) {
