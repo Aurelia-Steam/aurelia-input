@@ -7,10 +7,12 @@ pub mod device;
 pub mod engine;
 mod error;
 pub mod kv;
+pub mod layout;
 pub mod manifest;
 pub mod mode;
 pub mod output;
 pub mod pad;
+pub mod schema;
 #[cfg(all(feature = "tray", target_os = "linux"))]
 pub mod tray;
 
@@ -19,6 +21,7 @@ pub use config::{ConfigKind, ControllerConfig};
 pub use configset::{ConfigSet, Selection};
 pub use engine::{Engine, Output};
 pub use error::Error;
+pub use layout::Layout;
 pub use manifest::ActionManifest;
 pub use mode::{Mode, ModeSwitch};
 pub use pad::{Button, Motion, PadState, Stick, Touch};

@@ -18,6 +18,8 @@ libc = { version = "0.2", optional = true }
 # Tray icon and mode popups.
 ksni = { version = "0.3.9", default-features = false, features = ["async-io", "blocking"], optional = true }
 notify-rust = { version = "4.19.0", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", optional = true }
 
 [features]
 # Read real controllers via SDL3.
@@ -26,9 +28,13 @@ sdl = ["dep:sdl3-sys"]
 uinput = ["dep:evdev", "dep:libc"]
 # Tray icon and mode popups.
 tray = ["dep:ksni", "dep:notify-rust"]
+serde_json = ["dep:serde_json"]
 
 [[example]]
 name = "probe"
 required-features = ["sdl"]
 
 [workspace]
+
+[dev-dependencies]
+serde_json = "1"
