@@ -34,9 +34,11 @@ fn rumble_report_layout() {
 #[test]
 fn tick_gain_follows_intensity() {
     assert_eq!(tick_gain_db(0, 0), None);
-    assert_eq!(tick_gain_db(1, 0), Some(-6));
-    assert_eq!(tick_gain_db(2, -10), Some(-10));
-    assert_eq!(tick_gain_db(3, 10), Some(TICK_GAIN_MAX));
+    assert_eq!(tick_gain_db(2, 0), Some(STEAM_TICK_GAIN_DB));
+    assert_eq!(tick_gain_db(1, 0), Some(-13));
+    assert_eq!(tick_gain_db(2, -10), Some(-17));
+    assert_eq!(tick_gain_db(3, 12), Some(9));
+    assert_eq!(tick_gain_db(2, -33), Some(TICK_GAIN_OFF + 1));
     assert_eq!(tick_gain_db(2, TICK_GAIN_OFF), None);
 }
 

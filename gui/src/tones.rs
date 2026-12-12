@@ -457,7 +457,7 @@ impl Tones {
                 ui.spacing_mut().slider_width = FEEL_WIDTH - 90.0;
                 ui.label(RichText::new(name).strong());
                 ui.add_space(4.0);
-                ui.label("Tick strength (gain, −40 = off)");
+                ui.label("Tick strength (dB vs Steam, −40 = off)");
                 let r = ui.add(
                     egui::Slider::new(&mut self.tick_gain[i], TICK_GAIN_OFF..=TICK_GAIN_MAX)
                         .suffix(" dB"),
@@ -483,11 +483,12 @@ impl Tones {
                     } } });
                     self.status = save(conn, patch, "tick spacing");
                 }
-                if strength_done || test {
+                let gain = tick_gain_db(2, self.tick_gain[i]);
+                if let Some(gain) = gain.filter(|_| strength_done || test) {
                     let params = json!({
                         "id": aurelia_input::device::HAPTIC_TICK,
                         "side": key,
-                        "gain_db": self.tick_gain[i],
+                        "gain_db": gain,
                     });
                     if let Err(e) = conn.call("haptics.command", params) {
                         self.status = e;
@@ -616,7 +617,7 @@ impl Tones {
     }
 }
 
-use aurelia_input::device::{TICK_GAIN_MAX, TICK_GAIN_OFF};
+use aurelia_input::device::{TICK_GAIN_MAX, TICK_GAIN_OFF, tick_gain_db};
 
 const CARD: egui::Vec2 = egui::vec2(150.0, 64.0);
 /// Width of one trackpad box.
