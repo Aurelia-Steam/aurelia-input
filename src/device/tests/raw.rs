@@ -111,7 +111,14 @@ fn sweep_report_layout() {
 
 #[test]
 fn tone_report_layout() {
-    let r = tone_report(CHIME_TONE);
+    let tone = Tone {
+        gain_db: 0,
+        hz: 1960,
+        duration_ms: 135,
+        lfo_hz: 0,
+        lfo_depth: 0,
+    };
+    let r = tone_report(tone);
     assert_eq!(r[..3], [0x83, BOTH_PADS, 0]);
     assert_eq!(u16::from_le_bytes([r[3], r[4]]), 1960);
     assert_eq!(u16::from_le_bytes([r[5], r[6]]), 135);
@@ -119,10 +126,13 @@ fn tone_report_layout() {
 }
 
 #[test]
-fn fall_report_goes_down_on_both_pads() {
-    let r = fall_report();
+fn chimes_move_one_semitone() {
+    let semitone = 2f32.powf(1.0 / 12.0);
+    let up = f32::from(CHIME_UP_HZ) / f32::from(CHIME_HZ);
+    let down = f32::from(CHIME_HZ) / f32::from(CHIME_DOWN_HZ);
+    assert!((up - semitone).abs() < 0.001, "{up}");
+    assert!((down - semitone).abs() < 0.001, "{down}");
+    let r = chime_report(CHIME_UP_HZ);
     assert_eq!(r[..2], [0x84, BOTH_PADS]);
-    let start = u16::from_le_bytes([r[5], r[6]]);
-    let end = u16::from_le_bytes([r[7], r[8]]);
-    assert!(start > end);
+    assert_eq!(u16::from_le_bytes([r[7], r[8]]), CHIME_UP_HZ);
 }
