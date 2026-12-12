@@ -33,16 +33,7 @@ const HOUSEKEEPING: Duration = Duration::from_secs(1);
 /// State events at most this often.
 const STATE_PERIOD: Duration = Duration::from_millis(33);
 
-/// Event topics clients can subscribe.
-pub const TOPICS: &[&str] = &[
-    "mode",
-    "controllers",
-    "session",
-    "layouts",
-    "settings",
-    "input",
-    "state",
-];
+pub use crate::rpc::TOPICS;
 
 /// How to start the daemon.
 #[derive(Debug, Clone, Default)]

@@ -1,0 +1,133 @@
+//! Daemon connection: calls and events.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use aurelia_input::client::Client;
+use serde_json::{Value, json};
+
+/// Retry period while disconnected.
+const RETRY: Duration = Duration::from_secs(2);
+
+/// Separate call and event sockets.
+pub struct Conn {
+    client: Option<Client>,
+    last_try: Option<Instant>,
+    pub error: Option<String>,
+    events: Receiver<Value>,
+}
+
+impl Conn {
+    pub fn new(ctx: egui::Context) -> Self {
+        let (tx, events) = mpsc::channel();
+        thread::Builder::new()
+            .name("daemon-events".into())
+            .spawn(move || {
+                loop {
+                    if let Ok(mut c) = Client::connect() {
+                        let topics = json!({ "topics": aurelia_input::rpc::TOPICS });
+                        if c.call("subscribe", topics).is_ok() {
+                            let _ = tx.send(json!({ "topic": "connected" }));
+                            ctx.request_repaint();
+                            while let Ok(event) = c.next_event() {
+                                if tx.send(event).is_err() {
+                                    return;
+                                }
+                                ctx.request_repaint();
+                            }
+                            let _ = tx.send(json!({ "topic": "disconnected" }));
+                            ctx.request_repaint();
+                        }
+                    }
+                    thread::sleep(RETRY);
+                }
+            })
+            .expect("spawn event thread");
+        Self {
+            client: None,
+            last_try: None,
+            error: None,
+            events,
+        }
+    }
+
+    pub fn connected(&mut self) -> bool {
+        self.ensure();
+        self.client.is_some()
+    }
+
+    fn ensure(&mut self) {
+        if self.client.is_some() || self.last_try.is_some_and(|t| t.elapsed() < RETRY) {
+            return;
+        }
+        self.last_try = Some(Instant::now());
+        match Client::connect() {
+            Ok(c) => {
+                self.client = Some(c);
+                self.error = None;
+            }
+            Err(e) => self.error = Some(format!("daemon not running ({e})")),
+        }
+    }
+
+    /// Call; reconnects after I/O errors.
+    pub fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.ensure();
+        let client = self.client.as_mut().ok_or_else(|| {
+            self.error
+                .clone()
+                .unwrap_or_else(|| "daemon not running".into())
+        })?;
+        match client.call(method, params) {
+            Ok(v) => Ok(v),
+            Err(e)
+                if e.code == aurelia_input::rpc::code::FAILED && e.message.contains("closed") =>
+            {
+                self.client = None;
+                self.last_try = None;
+                Err(e.message)
+            }
+            Err(e) => Err(match &e.data {
+                Some(d) => format!("{}: {d}", e.message),
+                None => e.message,
+            }),
+        }
+    }
+
+    /// Typed call result.
+    pub fn get<T: serde::de::DeserializeOwned>(
+        &mut self,
+        method: &str,
+        params: Value,
+    ) -> Result<T, String> {
+        let v = self.call(method, params)?;
+        serde_json::from_value(v).map_err(|e| format!("{method}: {e}"))
+    }
+
+    /// Events since last frame.
+    pub fn events(&self) -> Vec<Value> {
+        self.events.try_iter().collect()
+    }
+}
+
+/// Daemon binary: beside us, else PATH.
+pub fn daemon_binary() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.join("aurelia-input")))
+        .filter(|p| p.exists())
+        .unwrap_or_else(|| PathBuf::from("aurelia-input"))
+}
+
+/// Start the daemon detached.
+pub fn start_daemon() -> Result<(), String> {
+    std::process::Command::new(daemon_binary())
+        .arg("run")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("start daemon: {e}"))
+}

@@ -42,4 +42,4 @@ name = "probe"
 required-features = ["sdl"]
 
 [workspace]
-
+members = ["gui"]

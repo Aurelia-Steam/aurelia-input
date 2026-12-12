@@ -7,6 +7,17 @@ use serde_json::{Value, json};
 
 /// Bumped on breaking API changes.
 pub const PROTOCOL: u32 = 1;
+/// Event topics clients can subscribe.
+pub const TOPICS: &[&str] = &[
+    "mode",
+    "controllers",
+    "session",
+    "layouts",
+    "settings",
+    "input",
+    "state",
+];
+
 /// Overrides the socket path.
 pub const SOCKET_ENV: &str = "AURELIA_INPUT_SOCKET";
 
