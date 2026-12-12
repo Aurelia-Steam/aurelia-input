@@ -12,41 +12,62 @@ use serde_json::Value;
 use crate::theme;
 
 /// Height per unit of width.
-const ASPECT: f32 = 0.71;
+const ASPECT: f32 = 0.81;
 
-const BODY: Color32 = Color32::from_rgb(226, 228, 232);
-const SHADE: Color32 = Color32::from_rgb(198, 201, 207);
-const LINE: Color32 = Color32::from_rgb(18, 19, 22);
-const KEY: Color32 = Color32::from_rgb(92, 95, 102);
-const KEY_HOVER: Color32 = Color32::from_rgb(124, 128, 138);
-const WELL: Color32 = Color32::from_rgb(58, 60, 66);
+/// Room above for trigger tags.
+const TOP: f32 = 0.045;
 
-/// Body outline, clockwise, width units.
+const BODY: Color32 = Color32::from_rgb(13, 15, 19);
+const LINE: Color32 = Color32::from_rgb(236, 238, 242);
+const FAINT: Color32 = Color32::from_rgb(70, 74, 84);
+const KEY: Color32 = Color32::from_rgb(13, 15, 19);
+const KEY_HOVER: Color32 = Color32::from_rgb(44, 48, 58);
+
+/// Front outline, clockwise, width units.
 const SILHOUETTE: &[(f32, f32)] = &[
-    (0.50, 0.125),
-    (0.68, 0.115),
-    (0.84, 0.125),
-    (0.93, 0.18),
-    (0.97, 0.28),
-    (0.975, 0.40),
-    (0.96, 0.52),
-    (0.92, 0.62),
-    (0.85, 0.665),
-    (0.77, 0.655),
-    (0.71, 0.60),
-    (0.64, 0.545),
-    (0.50, 0.53),
-    (0.36, 0.545),
-    (0.29, 0.60),
-    (0.23, 0.655),
-    (0.15, 0.665),
-    (0.08, 0.62),
-    (0.04, 0.52),
-    (0.025, 0.40),
-    (0.03, 0.28),
-    (0.07, 0.18),
-    (0.16, 0.125),
-    (0.32, 0.115),
+    (0.5, 0.067),
+    (0.698, 0.073),
+    (0.8, 0.09),
+    (0.855, 0.119),
+    (0.895, 0.196),
+    (0.923, 0.321),
+    (0.951, 0.475),
+    (0.965, 0.615),
+    (0.944, 0.684),
+    (0.888, 0.705),
+    (0.818, 0.691),
+    (0.77, 0.636),
+    (0.721, 0.589),
+    (0.665, 0.577),
+    (0.5, 0.575),
+    (0.335, 0.577),
+    (0.279, 0.589),
+    (0.23, 0.636),
+    (0.182, 0.691),
+    (0.112, 0.705),
+    (0.056, 0.684),
+    (0.035, 0.615),
+    (0.049, 0.475),
+    (0.077, 0.321),
+    (0.105, 0.196),
+    (0.145, 0.119),
+    (0.2, 0.09),
+    (0.302, 0.073),
+];
+
+/// Faint palm contour, open curve.
+const CONTOUR: &[(f32, f32)] = &[
+    (0.14, 0.656),
+    (0.155, 0.45),
+    (0.18, 0.35),
+    (0.23, 0.31),
+    (0.32, 0.3),
+    (0.5, 0.3),
+    (0.68, 0.3),
+    (0.77, 0.31),
+    (0.82, 0.35),
+    (0.845, 0.45),
+    (0.86, 0.656),
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -56,8 +77,10 @@ enum Shape {
     Arm,
     Bumper,
     Stick,
-    Trackpad,
+    /// Trackpad, tilt in radians.
+    Trackpad(f32),
     Trigger,
+    Grip,
 }
 
 /// One clickable control.
@@ -92,10 +115,13 @@ const fn c(
 
 use Shape::*;
 
-const DPAD: (f32, f32) = (0.15, 0.27);
-const FACE: (f32, f32) = (0.85, 0.27);
-const ARM: f32 = 0.042;
-const FACE_GAP: f32 = 0.05;
+const DPAD: (f32, f32) = (0.214, 0.209);
+const FACE: (f32, f32) = (0.785, 0.213);
+const ARM: f32 = 0.045;
+const FACE_GAP: f32 = 0.0545;
+const FACE_SIZE: (f32, f32) = (0.058, 0.058);
+const STEAM: (f32, f32) = (0.5, 0.212);
+const TILT: f32 = 0.1;
 
 /// Steam Controller (2026) controls.
 pub const CONTROLS: &[Control] = &[
@@ -104,37 +130,37 @@ pub const CONTROLS: &[Control] = &[
         Some("click"),
         "LT",
         Trigger,
-        (0.10, 0.045),
-        (0.10, 0.05),
+        (0.075, -0.012),
+        (0.09, 0.042),
     ),
     c(
         "right_trigger",
         Some("click"),
         "RT",
         Trigger,
-        (0.90, 0.045),
-        (0.10, 0.05),
+        (0.925, -0.012),
+        (0.09, 0.042),
     ),
     c(
         "switch",
         Some("left_bumper"),
         "LB",
         Bumper,
-        (0.20, 0.125),
-        (0.24, 0.08),
+        (0.225, 0.083),
+        (0.15, 0.064),
     ),
     c(
         "switch",
         Some("right_bumper"),
         "RB",
         Bumper,
-        (0.80, 0.125),
-        (0.24, 0.08),
+        (0.775, 0.083),
+        (0.15, 0.064),
     ),
     c(
         "dpad",
         Some("dpad_north"),
-        "▲",
+        "",
         Arm,
         (DPAD.0, DPAD.1 - ARM),
         (ARM, ARM),
@@ -142,7 +168,7 @@ pub const CONTROLS: &[Control] = &[
     c(
         "dpad",
         Some("dpad_south"),
-        "▼",
+        "",
         Arm,
         (DPAD.0, DPAD.1 + ARM),
         (ARM, ARM),
@@ -150,7 +176,7 @@ pub const CONTROLS: &[Control] = &[
     c(
         "dpad",
         Some("dpad_west"),
-        "◀",
+        "",
         Arm,
         (DPAD.0 - ARM, DPAD.1),
         (ARM, ARM),
@@ -158,19 +184,19 @@ pub const CONTROLS: &[Control] = &[
     c(
         "dpad",
         Some("dpad_east"),
-        "▶",
+        "",
         Arm,
         (DPAD.0 + ARM, DPAD.1),
         (ARM, ARM),
     ),
-    c("joystick", None, "", Stick, (0.31, 0.27), (0.13, 0.13)),
+    c("joystick", None, "", Stick, (0.363, 0.279), (0.112, 0.112)),
     c(
         "right_joystick",
         None,
         "",
         Stick,
-        (0.69, 0.27),
-        (0.13, 0.13),
+        (0.636, 0.279),
+        (0.112, 0.112),
     ),
     c(
         "button_diamond",
@@ -178,7 +204,7 @@ pub const CONTROLS: &[Control] = &[
         "Y",
         Round,
         (FACE.0, FACE.1 - FACE_GAP),
-        (0.052, 0.052),
+        FACE_SIZE,
     ),
     c(
         "button_diamond",
@@ -186,7 +212,7 @@ pub const CONTROLS: &[Control] = &[
         "A",
         Round,
         (FACE.0, FACE.1 + FACE_GAP),
-        (0.052, 0.052),
+        FACE_SIZE,
     ),
     c(
         "button_diamond",
@@ -194,7 +220,7 @@ pub const CONTROLS: &[Control] = &[
         "X",
         Round,
         (FACE.0 - FACE_GAP, FACE.1),
-        (0.052, 0.052),
+        FACE_SIZE,
     ),
     c(
         "button_diamond",
@@ -202,79 +228,79 @@ pub const CONTROLS: &[Control] = &[
         "B",
         Round,
         (FACE.0 + FACE_GAP, FACE.1),
-        (0.052, 0.052),
+        FACE_SIZE,
     ),
     c(
         "switch",
         Some("button_menu"),
         "⧉",
-        Round,
-        (0.425, 0.19),
-        (0.036, 0.036),
+        Pill,
+        (0.337, 0.145),
+        (0.058, 0.025),
     ),
     c(
         "switch",
         Some("button_escape"),
         "≡",
-        Round,
-        (0.575, 0.19),
-        (0.036, 0.036),
+        Pill,
+        (0.663, 0.145),
+        (0.058, 0.025),
     ),
     c(
         "switch",
         Some("button_capture"),
-        "…",
+        "•••",
         Pill,
-        (0.50, 0.375),
-        (0.05, 0.026),
+        (0.5, 0.454),
+        (0.073, 0.027),
     ),
     c(
         "left_trackpad",
         None,
         "",
-        Trackpad,
-        (0.31, 0.44),
-        (0.15, 0.15),
+        Trackpad(TILT),
+        (0.324, 0.451),
+        (0.195, 0.195),
     ),
     c(
         "right_trackpad",
         None,
         "",
-        Trackpad,
-        (0.69, 0.44),
-        (0.15, 0.15),
+        Trackpad(-TILT),
+        (0.677, 0.451),
+        (0.195, 0.195),
     ),
     c(
         "switch",
         Some("button_back_left_upper"),
         "L4",
-        Pill,
-        (0.10, 0.50),
-        (0.07, 0.032),
+        Grip,
+        (0.12, 0.52),
+        (0.07, 0.034),
     ),
     c(
         "switch",
         Some("button_back_left"),
         "L5",
-        Pill,
-        (0.14, 0.585),
-        (0.07, 0.032),
+        Grip,
+        (0.13, 0.61),
+        (0.07, 0.034),
     ),
     c(
         "switch",
         Some("button_back_right_upper"),
         "R4",
-        Pill,
-        (0.90, 0.50),
-        (0.07, 0.032),
+        Grip,
+        (0.88, 0.52),
+        (0.07, 0.034),
     ),
     c(
         "switch",
         Some("button_back_right"),
         "R5",
-        Pill,
-        (0.86, 0.585),
-        (0.07, 0.032),
+        Grip,
+        (0.87, 0.61),
+        (0.07, 0.034),
     ),
 ];
 
@@ -335,7 +361,7 @@ struct Canvas {
 
 impl Canvas {
     fn at(&self, (x, y): (f32, f32)) -> Pos2 {
-        self.frame.min + vec2(x * self.frame.width(), y * self.frame.width())
+        self.frame.min + vec2(x, y + TOP) * self.frame.width()
     }
 
     fn len(&self, v: f32) -> f32 {
@@ -349,38 +375,74 @@ impl Canvas {
     fn font(&self, px: f32) -> FontId {
         FontId::proportional(px * (self.frame.width() / 600.0).clamp(0.8, 1.4))
     }
+
+    fn line(&self) -> f32 {
+        self.len(0.0035).clamp(1.3, 2.2)
+    }
 }
 
-/// Closed Catmull-Rom curve through points.
-fn smooth(points: &[Pos2], steps: usize) -> Vec<Pos2> {
+/// Catmull-Rom point between p1 and p2.
+fn spline(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: f32) -> Pos2 {
+    let (t2, t3) = (t * t, t * t * t);
+    (0.5 * ((2.0 * p1)
+        + (p2 - p0) * t
+        + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+        + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3))
+        .to_pos2()
+}
+
+/// Smooth curve through points.
+fn smooth(points: &[Pos2], steps: usize, closed: bool) -> Vec<Pos2> {
     let n = points.len();
-    let mut out = Vec::with_capacity(n * steps);
-    for i in 0..n {
-        let p0 = points[(i + n - 1) % n].to_vec2();
-        let p1 = points[i].to_vec2();
-        let p2 = points[(i + 1) % n].to_vec2();
-        let p3 = points[(i + 2) % n].to_vec2();
+    let get = |i: isize| {
+        let i = if closed {
+            i.rem_euclid(n as isize)
+        } else {
+            i.clamp(0, n as isize - 1)
+        };
+        points[i as usize].to_vec2()
+    };
+    let segments = if closed { n } else { n - 1 };
+    let mut out = Vec::with_capacity(segments * steps + 1);
+    for i in 0..segments as isize {
         for s in 0..steps {
             let t = s as f32 / steps as f32;
-            let (t2, t3) = (t * t, t * t * t);
-            let v = 0.5
-                * ((2.0 * p1)
-                    + (p2 - p0) * t
-                    + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
-                    + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3);
-            out.push(v.to_pos2());
+            out.push(spline(get(i - 1), get(i), get(i + 1), get(i + 2), t));
+        }
+    }
+    if !closed {
+        out.push(points[n - 1]);
+    }
+    out
+}
+
+/// Rounded rect outline, turned by angle.
+fn rounded(centre: Pos2, half: Vec2, radius: f32, angle: f32) -> Vec<Pos2> {
+    let corners = [
+        (vec2(half.x - radius, half.y - radius), 0.0),
+        (vec2(-half.x + radius, half.y - radius), 0.5),
+        (vec2(-half.x + radius, -half.y + radius), 1.0),
+        (vec2(half.x - radius, -half.y + radius), 1.5),
+    ];
+    let (sin, cos) = angle.sin_cos();
+    let mut out = Vec::new();
+    for (corner, start) in corners {
+        for s in 0..=6 {
+            let a = (start + s as f32 / 12.0) * std::f32::consts::PI;
+            let v = corner + vec2(a.cos(), a.sin()) * radius;
+            out.push(centre + vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos));
         }
     }
     out
 }
 
-/// Body fill and outline.
+/// Body fill, outline and contour.
 fn body(p: &egui::Painter, cv: &Canvas) {
     let points: Vec<Pos2> = SILHOUETTE.iter().map(|&xy| cv.at(xy)).collect();
-    let outline = smooth(&points, 10);
+    let outline = smooth(&points, 10, true);
     // Star-shaped, so a fan works.
     let mut mesh = Mesh::default();
-    mesh.colored_vertex(cv.at((0.5, 0.34)), BODY);
+    mesh.colored_vertex(cv.at((0.5, 0.35)), BODY);
     for &pt in &outline {
         mesh.colored_vertex(pt, BODY);
     }
@@ -391,29 +453,46 @@ fn body(p: &egui::Painter, cv: &Canvas) {
     p.add(Paint::mesh(mesh));
     p.add(PathShape::closed_line(
         outline,
-        PathStroke::new(cv.len(0.004).max(1.5), LINE),
+        PathStroke::new(cv.line() * 1.3, LINE),
+    ));
+    let contour: Vec<Pos2> = CONTOUR.iter().map(|&xy| cv.at(xy)).collect();
+    p.add(PathShape::line(
+        smooth(&contour, 10, false),
+        PathStroke::new(1.0, FAINT),
     ));
 }
 
+/// Plus-shaped outline of the D-pad.
 fn dpad_cross(p: &egui::Painter, cv: &Canvas, stroke: Stroke) {
-    let centre = cv.at(DPAD);
-    let long = Rect::from_center_size(centre, cv.size((ARM * 3.0, ARM)));
-    let tall = Rect::from_center_size(centre, cv.size((ARM, ARM * 3.0)));
-    for rect in [long, tall] {
-        p.rect(rect, 4.0, KEY, stroke, StrokeKind::Middle);
-    }
-    // Hide the overlap seam.
-    p.rect_filled(long.shrink2(vec2(1.0, 0.75)), 3.0, KEY);
+    let o = cv.at(DPAD);
+    let a = cv.len(ARM) / 2.0;
+    let b = cv.len(ARM) * 1.5;
+    let pts = [
+        (-a, -b),
+        (a, -b),
+        (a, -a),
+        (b, -a),
+        (b, a),
+        (a, a),
+        (a, b),
+        (-a, b),
+        (-a, a),
+        (-b, a),
+        (-b, -a),
+        (-a, -a),
+    ];
+    let outline: Vec<Pos2> = pts.iter().map(|&(x, y)| o + vec2(x, y)).collect();
+    p.add(PathShape::closed_line(outline, stroke));
 }
 
 /// Tilt from gravity, plus spin bar.
 fn gyro_box(ui: &Ui, p: &egui::Painter, cv: &Canvas, live: &Live) {
-    let rect = Rect::from_center_size(cv.at((0.5, 0.275)), cv.size((0.05, 0.085)));
-    p.rect(rect, 3.0, WELL, Stroke::new(1.5, LINE), StrokeKind::Middle);
+    let rect = Rect::from_center_size(cv.at((0.5, 0.37)), cv.size((0.036, 0.055)));
+    p.rect(rect, 3.0, BODY, Stroke::new(1.0, FAINT), StrokeKind::Middle);
     let motion = live.motion();
     let (roll, pitch) = motion.map_or((0.0, 0.0), |([ax, ay, az], _)| (ax.atan2(ay), az.atan2(ay)));
     let centre = rect.center() + vec2(0.0, pitch.clamp(-1.0, 1.0) * rect.height() * 0.2);
-    let half = vec2(rect.width() * 0.28, rect.height() * 0.3);
+    let half = vec2(rect.width() * 0.26, rect.height() * 0.28);
     let (sin, cos) = (-roll).sin_cos();
     let turn = |v: Vec2| centre + vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
     let corners = vec![
@@ -425,19 +504,19 @@ fn gyro_box(ui: &Ui, p: &egui::Painter, cv: &Canvas, live: &Live) {
     let color = if motion.is_some() {
         theme::ACCENT
     } else {
-        Color32::from_gray(120)
+        FAINT
     };
     p.add(PathShape::convex_polygon(
         corners,
-        color.gamma_multiply(0.35),
-        Stroke::new(1.5, color),
+        color.gamma_multiply(0.3),
+        Stroke::new(1.2, color),
     ));
     if let Some((_, gyro)) = motion {
         let spin = gyro.iter().map(|g| g.abs()).fold(0.0, f32::max);
         let fill = (spin / 6.0).clamp(0.0, 1.0);
         let bar = Rect::from_min_size(
-            rect.left_bottom() + vec2(0.0, 4.0),
-            vec2((rect.width() * fill).max(1.0), 3.0),
+            rect.left_bottom() + vec2(0.0, 3.0),
+            vec2((rect.width() * fill).max(1.0), 2.0),
         );
         p.rect_filled(bar, 1.0, theme::ACCENT);
     }
@@ -449,13 +528,30 @@ fn gyro_box(ui: &Ui, p: &egui::Painter, cv: &Canvas, live: &Live) {
     });
 }
 
+/// Steam logo, simplified.
+fn steam_button(p: &egui::Painter, cv: &Canvas) {
+    let o = cv.at(STEAM);
+    let r = cv.len(0.031);
+    p.circle(o, r, BODY, Stroke::new(cv.line(), LINE));
+    p.circle_stroke(
+        o + vec2(r * 0.22, -r * 0.2),
+        r * 0.28,
+        Stroke::new(1.3, LINE),
+    );
+    p.circle_filled(o + vec2(-r * 0.3, r * 0.3), r * 0.16, LINE);
+    p.line_segment(
+        [o + vec2(-r * 0.3, r * 0.3), o + vec2(r * 0.05, r * 0.02)],
+        Stroke::new(1.3, LINE),
+    );
+}
+
 /// Draw; returns the clicked control.
 pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>) -> Option<Control> {
     let width = ui.available_width().min(760.0);
     let (frame, _) = ui.allocate_exact_size(vec2(width, width * ASPECT), Sense::hover());
     let p = ui.painter_at(frame.expand(4.0));
     let cv = Canvas { frame };
-    let edge = Stroke::new(1.5, LINE);
+    let edge = Stroke::new(cv.line(), LINE);
 
     let mut clicked = None;
     let mut draw = |ctl: &Control, i: usize| {
@@ -470,7 +566,7 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>) -> Option<Control>
         let resp = ui.interact(rect, id, Sense::click());
         let held = live.is_held(ctl.source, ctl.input);
         let chosen = selected == Some(ctl.source);
-        let key = if held {
+        let fill = if held {
             theme::ACCENT
         } else if resp.hovered() {
             KEY_HOVER
@@ -478,120 +574,107 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>) -> Option<Control>
             KEY
         };
         let stroke = if chosen {
-            Stroke::new(2.5, theme::ACCENT)
+            Stroke::new(cv.line() + 1.0, theme::ACCENT)
         } else {
             edge
         };
         let mut text_at = centre;
-        let mut text_color = if held { Color32::BLACK } else { Color32::WHITE };
+        let text_color = if held { Color32::BLACK } else { LINE };
         match ctl.shape {
             Round => {
-                p.circle(centre, rect.width() / 2.0, key, stroke);
+                p.circle(centre, rect.width() / 2.0, fill, stroke);
             }
             Pill => {
                 p.rect(
                     rect,
                     CornerRadius::same(255),
-                    key,
+                    fill,
                     stroke,
+                    StrokeKind::Middle,
+                );
+            }
+            Grip => {
+                let line = if chosen {
+                    stroke
+                } else {
+                    Stroke::new(1.0, FAINT)
+                };
+                p.rect(
+                    rect,
+                    CornerRadius::same(255),
+                    fill,
+                    line,
                     StrokeKind::Middle,
                 );
             }
             Arm => {
                 if held || resp.hovered() {
-                    p.rect_filled(rect.shrink(1.0), 3.0, key);
+                    p.rect_filled(rect.shrink(1.5), 2.0, fill);
                 }
                 if chosen && ctl.input == Some("dpad_north") {
-                    let cross =
-                        Rect::from_center_size(cv.at(DPAD), cv.size((ARM * 3.0, ARM * 3.0)));
-                    p.rect_stroke(cross, 4.0, stroke, StrokeKind::Outside);
+                    dpad_cross(&p, &cv, stroke);
                 }
-                text_color = if held {
-                    Color32::BLACK
-                } else {
-                    Color32::from_gray(225)
-                };
             }
             Bumper => {
-                let fill = if held {
-                    theme::ACCENT
-                } else if resp.hovered() {
-                    Color32::from_rgb(170, 174, 182)
-                } else {
-                    SHADE
-                };
-                p.rect(full, 18.0, fill, stroke, StrokeKind::Middle);
+                p.rect(full, 14.0, fill, stroke, StrokeKind::Middle);
                 text_at = rect.center();
-                text_color = if held { Color32::BLACK } else { LINE };
             }
             Trigger => {
-                p.rect(rect, 6.0, key, stroke, StrokeKind::Middle);
+                p.rect(rect, 6.0, fill, stroke, StrokeKind::Middle);
                 let pull = live.trigger(ctl.source);
                 if pull > 0.02 {
-                    let mut bar = rect.shrink(2.0);
-                    bar.min.y = bar.max.y - 3.0;
+                    let mut bar = rect.shrink(3.0);
+                    bar.min.y = bar.max.y - 2.5;
                     bar.max.x = bar.min.x + bar.width() * pull;
                     p.rect_filled(bar, 1.0, theme::ACCENT);
                 }
             }
             Stick => {
                 let r = rect.width() / 2.0;
-                p.circle(centre, r, Color32::WHITE, stroke);
-                p.circle_stroke(centre, r * 0.86, Stroke::new(1.0, SHADE));
+                p.circle(centre, r, BODY, stroke);
                 let side = if ctl.source == "joystick" {
                     "left_stick"
                 } else {
                     "right_stick"
                 };
                 let (x, y) = live.axis(side).unwrap_or((0.0, 0.0));
-                let cap = centre + vec2(x, -y) * r * 0.3;
-                let cap_fill = if held { theme::ACCENT } else { WELL };
-                p.circle(cap, r * 0.62, cap_fill, edge);
-                let ring = if resp.hovered() { KEY_HOVER } else { KEY };
-                p.circle(cap, r * 0.44, ring, Stroke::new(1.0, LINE));
+                let cap = centre + vec2(x, -y) * r * 0.2;
+                p.circle(cap, r * 0.76, fill, Stroke::new(cv.line(), LINE));
             }
-            Trackpad => {
+            Trackpad(angle) => {
                 let line = if held {
-                    Stroke::new(2.5, theme::ACCENT)
+                    Stroke::new(cv.line() + 1.0, theme::ACCENT)
                 } else {
                     stroke
                 };
-                let fill = if resp.hovered() {
-                    Color32::from_rgb(210, 213, 219)
-                } else {
-                    SHADE
-                };
-                p.rect(rect, 16.0, fill, line, StrokeKind::Middle);
-                p.circle_stroke(
-                    rect.center(),
-                    rect.width() * 0.36,
-                    Stroke::new(1.0, Color32::from_rgb(170, 174, 182)),
-                );
-                p.circle_filled(rect.center(), 2.0, Color32::from_rgb(150, 154, 162));
+                let pad_fill = if resp.hovered() { KEY_HOVER } else { BODY };
+                let outline = rounded(centre, rect.size() / 2.0, rect.width() * 0.12, angle);
+                p.add(PathShape::convex_polygon(outline, pad_fill, line));
                 let pad = if ctl.source == "left_trackpad" {
                     "left_pad"
                 } else {
                     "right_pad"
                 };
                 if let Some((x, y)) = live.touch(pad) {
-                    let dot = rect.center() + vec2(x, -y) * rect.width() / 2.0;
-                    p.circle(dot, 6.0, theme::ACCENT, Stroke::new(1.0, LINE));
+                    let v = vec2(x, -y) * rect.width() / 2.0;
+                    let (sin, cos) = angle.sin_cos();
+                    let dot = centre + vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
+                    p.circle_filled(dot, 6.0, theme::ACCENT);
                 }
             }
         }
         if !ctl.label.is_empty() {
             let px = match ctl.shape {
-                Round if ctl.label.len() == 1 => 17.0,
-                Arm => 10.0,
+                Round => 15.0,
+                Pill => 11.0,
                 _ => 12.0,
             };
-            p.text(
-                text_at,
-                Align2::CENTER_CENTER,
-                ctl.label,
-                cv.font(px),
-                text_color,
-            );
+            let font = if ctl.shape == Round {
+                FontId::new(cv.font(px).size, egui::FontFamily::Proportional)
+            } else {
+                cv.font(px)
+            };
+            p.text(text_at, Align2::CENTER_CENTER, ctl.label, font, text_color);
         }
         if resp.clicked() {
             clicked = Some(*ctl);
@@ -606,26 +689,28 @@ pub fn show(ui: &mut Ui, live: &Live, selected: Option<&str>) -> Option<Control>
         }
     }
     body(&p, &cv);
-    dpad_cross(&p, &cv, edge);
-    // Steam button, not mappable.
-    p.circle(cv.at((0.5, 0.175)), cv.len(0.022), WELL, edge);
-    p.text(
-        cv.at((0.5, 0.175)),
-        Align2::CENTER_CENTER,
-        "⊙",
-        cv.font(13.0),
-        Color32::from_gray(210),
-    );
     for (i, ctl) in CONTROLS.iter().enumerate() {
         if ctl.shape != Bumper {
             draw(ctl, i);
         }
     }
+    dpad_cross(
+        &p,
+        &cv,
+        if selected == Some("dpad") {
+            Stroke::new(cv.line() + 1.0, theme::ACCENT)
+        } else {
+            edge
+        },
+    );
+    steam_button(&p, &cv);
+    // Sensor dot above Steam.
+    p.circle_filled(cv.at((0.5, 0.145)), 2.0, FAINT);
     gyro_box(ui, &p, &cv, live);
     p.text(
-        cv.at((0.5, 0.695)),
+        cv.at((0.5, 0.745)),
         Align2::CENTER_CENTER,
-        "L4/L5 and R4/R5 are the back grips",
+        "L4/L5 and R4/R5 are the back buttons",
         cv.font(11.0),
         Color32::GRAY,
     );
