@@ -97,3 +97,54 @@ fn trackpad_position_only_while_touched() {
     let (x, y) = analog(&pad, "left_trackpad", &group).unwrap();
     assert!((x - 0.5).abs() < 1e-6 && (y - 0.5).abs() < 1e-6);
 }
+
+fn with_settings(pairs: &[(&str, &str)]) -> Group {
+    Group {
+        settings: pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+        ..Group::default()
+    }
+}
+
+#[test]
+fn trackpad_dpad_without_click_needs_touch() {
+    let group = with_settings(&[("requires_click", "0")]);
+    let mut pad = PadState {
+        right_pad: Touch {
+            touched: true,
+            x: 0.0,
+            y: 0.9,
+        },
+        ..PadState::default()
+    };
+    assert!(pressed_in(&pad, "right_trackpad", "dpad_north", &group));
+    pad.right_pad.touched = false;
+    assert!(!pressed_in(&pad, "right_trackpad", "dpad_north", &group));
+}
+
+#[test]
+fn dpad_deadzone_sets_threshold() {
+    let pad = PadState {
+        left_stick: Stick { x: 0.3, y: 0.0 },
+        ..PadState::default()
+    };
+    assert!(!pressed(&pad, "joystick", "dpad_east"));
+    let low = with_settings(&[("deadzone", "6000")]);
+    assert!(pressed_in(&pad, "joystick", "dpad_east", &low));
+}
+
+#[test]
+fn overlap_off_keeps_dominant_axis() {
+    let pad = PadState {
+        left_stick: Stick { x: 0.8, y: 0.6 },
+        ..PadState::default()
+    };
+    assert!(pressed(&pad, "joystick", "dpad_north"));
+    for off in ["0", "false"] {
+        let group = with_settings(&[("overlap", off)]);
+        assert!(pressed_in(&pad, "joystick", "dpad_east", &group));
+        assert!(!pressed_in(&pad, "joystick", "dpad_north", &group));
+    }
+}

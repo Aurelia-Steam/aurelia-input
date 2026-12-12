@@ -376,10 +376,15 @@ fn scrollwheel(
     }
     *slot += wrap(now.y.atan2(now.x) - before.y.atan2(before.x));
     let intensity = haptic_intensity(group);
-    let step = frame.tuning.scroll_step_degrees.to_radians();
+    let step = setting(group, "scroll_step_degrees")
+        .and_then(|v| v.parse::<f32>().ok())
+        .filter(|d| *d >= 1.0)
+        .unwrap_or(frame.tuning.scroll_step_degrees)
+        .to_radians();
+    let invert = matches!(setting(group, "scroll_invert"), Some("1" | "true"));
     while slot.abs() >= step {
         // Y up: clockwise lowers angle.
-        let input = if *slot < 0.0 {
+        let input = if (*slot < 0.0) != invert {
             "scroll_clockwise"
         } else {
             "scroll_counterclockwise"
@@ -479,7 +484,7 @@ pub(crate) fn apply(
     let pad = frame.pad;
     click_haptic(out, carry, frame, source_name, group);
     for input in &group.inputs {
-        if !source::pressed(pad, source_name, &input.name) {
+        if !source::pressed_in(pad, source_name, &input.name, group) {
             continue;
         }
         let full = input.activators.iter().filter(|a| a.kind.is_press());

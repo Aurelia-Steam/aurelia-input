@@ -337,7 +337,6 @@ impl Controls {
                             }
                         });
                         ui.vertical_centered(|ui| {
-                            ui.add_space(4.0);
                             let label = if self.listen {
                                 RichText::new("● Listening: press a controller button")
                                     .color(theme::ACCENT)
@@ -376,8 +375,12 @@ impl Controls {
                 });
             });
             ui.add_space(4.0);
-            let cell = (ui.available_width() - 3.0 * gap) / 4.0;
+            // Narrow boxes, centred under controller.
+            let cell = side.min((ui.available_width() - 3.0 * gap) / 4.0 - 14.0);
             ui.horizontal_top(|ui| {
+                ui.add_space(
+                    ((ui.available_width() - 4.0 * (cell + 14.0) - 3.0 * gap) / 2.0).max(0.0),
+                );
                 for g in BOTTOM {
                     ui.allocate_ui(egui::vec2(cell, 0.0), |ui| {
                         ui.vertical(|ui| {
@@ -704,9 +707,14 @@ impl Controls {
         let Some(map) = self.layout.sources.get_mut(source) else {
             return;
         };
-        for pair in mode.settings.chunks(2) {
+        let shown: Vec<&SettingInfo> = mode
+            .settings
+            .iter()
+            .filter(|s| s.applies_to(source))
+            .collect();
+        for pair in shown.chunks(2) {
             ui.columns(2, |cols| {
-                for (ui, s) in cols.iter_mut().zip(pair) {
+                for (ui, &s) in cols.iter_mut().zip(pair) {
                     ui.vertical_centered(|ui| {
                         ui.label(RichText::new(s.label).size(11.0).color(Color32::GRAY));
                         setting_cell(ui, map, source, s);

@@ -244,7 +244,7 @@ A session object looks like `{game, layout, pid, started, detected}`, where `lay
 
 - `version`
 - `sources`: `[{id, label, modes, extra_inputs}]`
-- `modes`: `[{id, label, inputs, settings}]`. Each setting is `{id, label, min, max, default, choices?}`; a `null` default means "the source's own side".
+- `modes`: `[{id, label, inputs, settings}]`. Each setting is `{id, label, min, max, default, choices?, sources?}`; a `null` default means "the source's own side", and `sources`, when present, lists the only sources the setting applies to (for example `requires_click` is trackpad-only). D-pad and button modes take `requires_click`, `deadzone` (0–32767, default 16384) and `overlap` (diagonals, Steam's 0/1 or true/false); the scroll wheel takes `scroll_step_degrees` (overrides the global tuning) and `scroll_invert`.
 - `triggers`: `[{id, label, supported}]`
 - `outputs`: `{xinput, key, mouse, wheel}`
 

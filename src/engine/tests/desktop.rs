@@ -196,6 +196,28 @@ fn scrollwheel_ignores_centre_and_wraps() {
     assert_eq!(e.output().wheel, 0);
 }
 
+/// Desktop config, scrollwheel settings added.
+fn scroll_engine(settings: &str) -> Engine {
+    let text = DESKTOP.replacen(
+        "\"mode\"\t\t\"scrollwheel\"",
+        &format!("\"mode\"\t\t\"scrollwheel\"\n\t\t\"settings\"\n\t\t{{\n{settings}\n\t\t}}"),
+        1,
+    );
+    Engine::new(ControllerConfig::parse(&text).unwrap())
+}
+
+#[test]
+fn scrollwheel_invert_and_step() {
+    let mut e = scroll_engine("\"scroll_invert\" \"1\"\n\"scroll_step_degrees\" \"30\"");
+    e.update(&left_at(0.0));
+    // Default step would scroll; 30° not.
+    e.update(&left_at(-SCROLL_STEP * 1.1));
+    assert_eq!(e.output().wheel, 0);
+    e.update(&left_at(-35f32.to_radians()));
+    // Clockwise, inverted: up.
+    assert_eq!(e.output().wheel, 1);
+}
+
 #[test]
 fn tuning_overrides_deadzone() {
     let mut e = desktop();

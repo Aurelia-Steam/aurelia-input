@@ -377,7 +377,7 @@ fn eval_digital(
     group: &Group,
 ) {
     for input in &group.inputs {
-        if !source::pressed(pad, source_name, &input.name) {
+        if !source::pressed_in(pad, source_name, &input.name, group) {
             continue;
         }
         let full = input.activators.iter().filter(|a| a.kind.is_press());

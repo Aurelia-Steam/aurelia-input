@@ -12,10 +12,10 @@ use serde_json::Value;
 use crate::theme;
 
 /// Height per unit of width.
-const ASPECT: f32 = 0.73;
+const ASPECT: f32 = 0.684;
 
-/// Room above for trigger tags.
-const TOP: f32 = 0.01;
+/// Shift up; trigger tags touch top.
+const TOP: f32 = -0.036;
 
 const BODY: Color32 = Color32::from_rgb(13, 15, 19);
 const LINE: Color32 = Color32::from_rgb(236, 238, 242);

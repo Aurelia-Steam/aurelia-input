@@ -52,6 +52,16 @@ pub struct SettingInfo {
     /// Fixed values with labels.
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     pub choices: &'static [(f64, &'static str)],
+    /// Sources it applies to; empty: all.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pub sources: &'static [&'static str],
+}
+
+impl SettingInfo {
+    /// Shown for this source?
+    pub fn applies_to(&self, source: &str) -> bool {
+        self.sources.is_empty() || self.sources.contains(&source)
+    }
 }
 
 /// When a binding fires.
@@ -214,6 +224,7 @@ const SENSITIVITY: SettingInfo = SettingInfo {
     max: 1000.0,
     default: Some(100.0),
     choices: &[],
+    sources: &[],
 };
 const fn output_stick(
     choices: &'static [(f64, &'static str)],
@@ -226,6 +237,7 @@ const fn output_stick(
         max: (choices.len() - 1) as f64,
         default,
         choices,
+        sources: &[],
     }
 }
 const fn toggle(id: &'static str, label: &'static str) -> SettingInfo {
@@ -236,6 +248,7 @@ const fn toggle(id: &'static str, label: &'static str) -> SettingInfo {
         max: 1.0,
         default: Some(0.0),
         choices: OFF_ON,
+        sources: &[],
     }
 }
 const fn percent(id: &'static str, label: &'static str) -> SettingInfo {
@@ -246,6 +259,7 @@ const fn percent(id: &'static str, label: &'static str) -> SettingInfo {
         max: 200.0,
         default: Some(100.0),
         choices: &[],
+        sources: &[],
     }
 }
 /// Positive turns output clockwise.
@@ -256,6 +270,7 @@ const ROTATION: SettingInfo = SettingInfo {
     max: 180.0,
     default: Some(0.0),
     choices: &[],
+    sources: &[],
 };
 const ACCELERATION: SettingInfo = SettingInfo {
     id: "acceleration",
@@ -264,6 +279,7 @@ const ACCELERATION: SettingInfo = SettingInfo {
     max: 3.0,
     default: Some(0.0),
     choices: HAPTIC_CHOICES,
+    sources: &[],
 };
 const CURVE: SettingInfo = SettingInfo {
     id: "curve_exponent",
@@ -272,6 +288,7 @@ const CURVE: SettingInfo = SettingInfo {
     max: 4.0,
     default: Some(0.0),
     choices: CURVE_CHOICES,
+    sources: &[],
 };
 const INVERT_X: SettingInfo = toggle("invert_x", "Invert horizontal");
 const INVERT_Y: SettingInfo = toggle("invert_y", "Invert vertical");
@@ -284,6 +301,7 @@ const INNER_DEADZONE: SettingInfo = SettingInfo {
     max: 32767.0,
     default: Some(0.0),
     choices: &[],
+    sources: &[],
 };
 const OUTER_DEADZONE: SettingInfo = SettingInfo {
     id: "deadzone_outer_radius",
@@ -292,6 +310,7 @@ const OUTER_DEADZONE: SettingInfo = SettingInfo {
     max: 32767.0,
     default: Some(32767.0),
     choices: &[],
+    sources: &[],
 };
 const HAPTICS: SettingInfo = SettingInfo {
     id: "haptic_intensity",
@@ -300,7 +319,59 @@ const HAPTICS: SettingInfo = SettingInfo {
     max: 3.0,
     default: Some(2.0),
     choices: HAPTIC_CHOICES,
+    sources: &[],
 };
+const TRACKPADS: &[&str] = &["left_trackpad", "right_trackpad"];
+const ANALOG: &[&str] = &[
+    "joystick",
+    "right_joystick",
+    "left_trackpad",
+    "right_trackpad",
+];
+const PAD_HAPTICS: SettingInfo = SettingInfo {
+    sources: TRACKPADS,
+    ..HAPTICS
+};
+/// Steam default: trackpads need click.
+const REQUIRES_CLICK: SettingInfo = SettingInfo {
+    id: "requires_click",
+    label: "Requires click",
+    min: 0.0,
+    max: 1.0,
+    default: Some(1.0),
+    choices: OFF_ON,
+    sources: TRACKPADS,
+};
+/// Centre distance before a direction.
+const DIRECTION_DEADZONE: SettingInfo = SettingInfo {
+    id: "deadzone",
+    label: "Deadzone",
+    min: 0.0,
+    max: 32767.0,
+    default: Some(16384.0),
+    choices: &[],
+    sources: ANALOG,
+};
+/// Off: only the dominant direction.
+const OVERLAP: SettingInfo = SettingInfo {
+    id: "overlap",
+    label: "Diagonals",
+    min: 0.0,
+    max: 1.0,
+    default: Some(1.0),
+    choices: OFF_ON,
+    sources: ANALOG,
+};
+const SCROLL_DEGREES: SettingInfo = SettingInfo {
+    id: "scroll_step_degrees",
+    label: "Degrees per step",
+    min: 1.0,
+    max: 180.0,
+    default: Some(15.0),
+    choices: &[],
+    sources: &[],
+};
+const SCROLL_INVERT: SettingInfo = toggle("scroll_invert", "Invert direction");
 
 /// Every mode the engine runs.
 pub const MODES: &[ModeInfo] = &[
@@ -308,13 +379,13 @@ pub const MODES: &[ModeInfo] = &[
         id: "four_buttons",
         label: "Buttons",
         inputs: FACE_INPUTS,
-        settings: &[],
+        settings: &[REQUIRES_CLICK, DIRECTION_DEADZONE, PAD_HAPTICS],
     },
     ModeInfo {
         id: "dpad",
         label: "Directional pad",
         inputs: DPAD_INPUTS,
-        settings: &[],
+        settings: &[REQUIRES_CLICK, DIRECTION_DEADZONE, OVERLAP, PAD_HAPTICS],
     },
     ModeInfo {
         id: "switches",
@@ -343,6 +414,7 @@ pub const MODES: &[ModeInfo] = &[
             max: 2.0,
             default: None,
             choices: TRIGGER_CHOICES,
+            sources: &[],
         }],
     },
     ModeInfo {
@@ -412,7 +484,7 @@ pub const MODES: &[ModeInfo] = &[
         id: "scrollwheel",
         label: "Scroll wheel",
         inputs: SCROLL_INPUTS,
-        settings: &[HAPTICS],
+        settings: &[SCROLL_DEGREES, SCROLL_INVERT, PAD_HAPTICS],
     },
 ];
 

@@ -23,7 +23,8 @@ fn stick(pad: &PadState, source: &str) -> Option<Stick> {
     }
 }
 
-fn directions(pad: &PadState, source: &str) -> Option<Directions> {
+/// Directions, shaped by group settings.
+fn directions(pad: &PadState, source: &str, group: Option<&Group>) -> Option<Directions> {
     let buttons = |n, e, s, w| {
         Some([
             pad.pressed(n),
@@ -40,17 +41,58 @@ fn directions(pad: &PadState, source: &str) -> Option<Directions> {
             Button::DpadDown,
             Button::DpadLeft,
         ),
-        // Steam default: pad dpad needs click.
-        "left_trackpad" if !pad.pressed(Button::LeftPadClick) => Some([false; 4]),
-        "right_trackpad" if !pad.pressed(Button::RightPadClick) => Some([false; 4]),
-        _ => stick(pad, source).map(|s| {
-            [
-                s.y >= STICK_DIRECTION,
-                s.x >= STICK_DIRECTION,
-                s.y <= -STICK_DIRECTION,
-                s.x <= -STICK_DIRECTION,
-            ]
-        }),
+        "left_trackpad" | "right_trackpad" => {
+            let (touch, click) = if source == "left_trackpad" {
+                (pad.left_pad, Button::LeftPadClick)
+            } else {
+                (pad.right_pad, Button::RightPadClick)
+            };
+            // Steam default: pad dpad needs click.
+            let needs_click = group.and_then(|g| flag(g, "requires_click")) != Some(false);
+            let down = if needs_click {
+                pad.pressed(click)
+            } else {
+                touch.touched
+            };
+            if !down {
+                return Some([false; 4]);
+            }
+            stick(pad, source).map(|s| stick_directions(s, group))
+        }
+        _ => stick(pad, source).map(|s| stick_directions(s, group)),
+    }
+}
+
+/// Threshold and overlap from settings.
+fn stick_directions(s: Stick, group: Option<&Group>) -> Directions {
+    let threshold = group
+        .and_then(|g| setting(g, "deadzone"))
+        .map_or(STICK_DIRECTION, |d| d / RADIUS_SCALE);
+    let overlap = group.and_then(|g| flag(g, "overlap")) != Some(false);
+    let (mut x, mut y) = (s.x, s.y);
+    if !overlap {
+        // Keep only the dominant axis.
+        if x.abs() >= y.abs() {
+            y = 0.0;
+        } else {
+            x = 0.0;
+        }
+    }
+    [
+        y >= threshold,
+        x >= threshold,
+        y <= -threshold,
+        x <= -threshold,
+    ]
+}
+
+/// Steam bools: 0/1 or false/true.
+fn flag(group: &Group, key: &str) -> Option<bool> {
+    let (_, v) = group.settings.iter().find(|(k, _)| k == key)?;
+    match v.trim() {
+        "1" | "true" => Some(true),
+        "0" | "false" => Some(false),
+        _ => None,
     }
 }
 
@@ -71,6 +113,15 @@ fn switch_button(input: &str) -> Option<Button> {
 
 /// Is this group input held?
 pub(crate) fn pressed(pad: &PadState, source: &str, input: &str) -> bool {
+    pressed_with(pad, source, input, None)
+}
+
+/// Held, honouring the group's settings.
+pub(crate) fn pressed_in(pad: &PadState, source: &str, input: &str, group: &Group) -> bool {
+    pressed_with(pad, source, input, Some(group))
+}
+
+fn pressed_with(pad: &PadState, source: &str, input: &str, group: Option<&Group>) -> bool {
     let direction = match input {
         "dpad_north" | "button_y" => Some(0),
         "dpad_east" | "button_b" => Some(1),
@@ -79,7 +130,7 @@ pub(crate) fn pressed(pad: &PadState, source: &str, input: &str) -> bool {
         _ => None,
     };
     if let Some(i) = direction {
-        return directions(pad, source).is_some_and(|d| d[i]);
+        return directions(pad, source, group).is_some_and(|d| d[i]);
     }
     match (source, input) {
         ("joystick", "click") => pad.pressed(Button::LeftStick),
@@ -103,7 +154,7 @@ pub(crate) fn analog(pad: &PadState, source: &str, group: &Group) -> Option<(f32
         "left_trigger" => Some((pad.left_trigger, 0.0)),
         "right_trigger" => Some((pad.right_trigger, 0.0)),
         "dpad" => {
-            let d = directions(pad, source)?;
+            let d = directions(pad, source, Some(group))?;
             let axis =
                 |plus: bool, minus: bool| f32::from(u8::from(plus)) - f32::from(u8::from(minus));
             Some((axis(d[1], d[3]), axis(d[0], d[2])))
