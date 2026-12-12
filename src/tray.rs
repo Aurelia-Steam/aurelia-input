@@ -1,8 +1,7 @@
 //! Tray icon and mode popups.
 //!
-//! The icon speaks StatusNotifierItem over D-Bus.
-//! Popups are desktop notifications; Plasma
-//! shows them bottom right.
+//! Icon: Aurelia logo via StatusNotifierItem.
+//! Popups: notifications, Plasma bottom right.
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
@@ -19,6 +18,43 @@ pub const APP_NAME: &str = "Aurelia Input";
 pub const POPUP_MS: u32 = 2000;
 /// How to switch by hand.
 pub const SWITCH_HINT: &str = "Hold ≡ for one second to switch.";
+
+/// Logo pixmaps; see tools/tray_icons.sh.
+const LOGOS: [(usize, &[u8]); 4] = [
+    (22, include_bytes!("../assets/tray/logo_22.rgba")),
+    (32, include_bytes!("../assets/tray/logo_32.rgba")),
+    (48, include_bytes!("../assets/tray/logo_48.rgba")),
+    (64, include_bytes!("../assets/tray/logo_64.rgba")),
+];
+
+/// RGBA rows to SNI ARGB.
+pub fn rgba_to_argb(rgba: &[u8], size: usize, upside_down: bool) -> Vec<u8> {
+    let row = size * 4;
+    let mut out = Vec::with_capacity(rgba.len());
+    let mut emit = |line: &[u8]| {
+        for &[r, g, b, a] in line.as_chunks::<4>().0 {
+            out.extend_from_slice(&[a, r, g, b]);
+        }
+    };
+    if upside_down {
+        rgba.chunks_exact(row).rev().for_each(&mut emit);
+    } else {
+        rgba.chunks_exact(row).for_each(&mut emit);
+    }
+    out
+}
+
+/// Aurelia logo; desktop mode flips it.
+pub fn logo(mode: Mode) -> Vec<ksni::Icon> {
+    LOGOS
+        .iter()
+        .map(|&(size, rgba)| ksni::Icon {
+            width: size as i32,
+            height: size as i32,
+            data: rgba_to_argb(rgba, size, mode == Mode::Desktop),
+        })
+        .collect()
+}
 
 /// Menu choice for the caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,13 +101,13 @@ impl ksni::Tray for Icon {
         format!("{APP_NAME}: {} mode", self.mode.label())
     }
 
-    fn icon_name(&self) -> String {
-        self.mode.icon_name().into()
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        logo(self.mode)
     }
 
     fn tool_tip(&self) -> ksni::ToolTip {
         ksni::ToolTip {
-            icon_name: self.icon_name(),
+            icon_pixmap: self.icon_pixmap(),
             title: self.title(),
             description: controller_status(&self.controllers),
             ..Default::default()
@@ -174,10 +210,14 @@ impl Drop for Tray {
     }
 }
 
-/// Shows popups, replacing the last.
+/// Shows popups, closing the last.
 fn popup_loop(modes: Receiver<Mode>) {
-    let mut last = None;
+    let mut last: Option<notify_rust::NotificationHandle> = None;
     for mode in modes {
+        // Replacing an expired popup shows nothing.
+        if let Some(old) = last.take() {
+            old.close();
+        }
         let (summary, body) = popup_text(mode);
         let mut popup = Notification::new();
         popup
@@ -187,11 +227,8 @@ fn popup_loop(modes: Receiver<Mode>) {
             .icon(mode.icon_name())
             .timeout(Timeout::Milliseconds(POPUP_MS))
             .hint(Hint::Transient(true));
-        if let Some(id) = last {
-            popup.id(id);
-        }
         match popup.show() {
-            Ok(shown) => last = Some(shown.id()),
+            Ok(shown) => last = Some(shown),
             Err(e) => eprintln!("mode popup: {e}"),
         }
     }
