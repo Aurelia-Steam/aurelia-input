@@ -26,7 +26,7 @@ use sdl3_sys::stdinc::SDL_free;
 
 use super::{
     CLICK_PULSE_MICROS, Change, Chime, ControllerInfo, SDL_BUTTON_COUNT, Sweep, Tone, pad_from_raw,
-    pulse_micros, pulse_report, sweep_report, tone_report, touch_from_sdl,
+    pulse_report, sweep_report, tone_report, touch_from_sdl,
 };
 use crate::engine::{Haptic, PadSide};
 use crate::mode::Mode;
@@ -50,8 +50,8 @@ pub struct Controllers {
     open: Vec<Open>,
     chime: Chime,
     click_micros: u16,
-    /// Trackpad haptic scale, left/right percent.
-    pad_strength: [u16; 2],
+    /// Medium tick length, left/right.
+    tick_micros: [u16; 2],
 }
 
 /// SDL's last error message.
@@ -105,7 +105,7 @@ impl Controllers {
             open: Vec::new(),
             chime: Chime::default(),
             click_micros: CLICK_PULSE_MICROS,
-            pad_strength: [100, 100],
+            tick_micros: [crate::device::TICK_MICROS; 2],
         })
     }
 
@@ -212,19 +212,17 @@ impl Controllers {
         self.click_micros = micros;
     }
 
-    /// Per-side trackpad strength, percent.
-    pub fn set_pad_strength(&mut self, left: u16, right: u16) {
-        self.pad_strength = [left, right];
+    /// Per-side medium tick, microseconds.
+    pub fn set_tick_micros(&mut self, left: u16, right: u16) {
+        self.tick_micros = [left, right];
     }
 
     /// Trackpad haptic tick, Steam intensity.
     pub fn haptic(&self, id: u32, haptic: Haptic) -> bool {
         let on = match haptic.intensity {
             level if level >= crate::engine::CLICK_HAPTIC_INTENSITY => self.click_micros,
-            level => pulse_micros(level),
+            level => crate::device::tick_micros(level, self.tick_micros[haptic.side as usize]),
         };
-        let percent = u32::from(self.pad_strength[haptic.side as usize]);
-        let on = (u32::from(on) * percent / 100).min(u32::from(u16::MAX)) as u16;
         on != 0 && self.pulse(id, haptic.side, on, 0, 1)
     }
 

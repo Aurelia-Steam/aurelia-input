@@ -504,8 +504,8 @@ impl Daemon {
         self.switch.set_hold_seconds(s.mode_hold_seconds);
         self.pads.set_chime(s.chime);
         self.pads.set_click_micros(s.click_pulse_micros);
-        let strength = s.trackpad_strength;
-        self.pads.set_pad_strength(strength.left, strength.right);
+        let tick = s.trackpad_tick_micros;
+        self.pads.set_tick_micros(tick.left, tick.right);
         if let Some(b) = s.led_brightness {
             for id in self.real_ids() {
                 self.pads.set_led_brightness(id, b);

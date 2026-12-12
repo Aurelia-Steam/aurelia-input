@@ -56,17 +56,17 @@ fn floats_print_short() {
 }
 
 #[test]
-fn trackpad_strength_merges_per_side() {
+fn tick_micros_merge_per_side() {
     let base = Settings::default();
     let next = base
-        .merged(&serde_json::json!({ "trackpad_strength": { "left": 50 } }))
+        .merged(&json!({ "trackpad_tick_micros": { "left": 80 } }))
         .unwrap();
-    assert_eq!(next.trackpad_strength.left, 50);
-    assert_eq!(next.trackpad_strength.right, 100);
+    assert_eq!(next.trackpad_tick_micros.left, 80);
+    assert_eq!(next.trackpad_tick_micros.right, 200);
     let err = base
-        .merged(&serde_json::json!({ "trackpad_strength": { "right": 250 } }))
+        .merged(&json!({ "trackpad_tick_micros": { "right": 30000 } }))
         .unwrap_err();
-    assert!(err.contains("trackpad_strength"), "{err}");
+    assert!(err.contains("trackpad_tick_micros"), "{err}");
 }
 
 #[test]

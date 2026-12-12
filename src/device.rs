@@ -292,6 +292,21 @@ pub const HAPTIC_PULSE_REPORT: u8 = 0x81;
 /// Click pulse, tuned on hardware.
 pub const CLICK_PULSE_MICROS: u16 = 50000;
 
+/// Medium tick, microseconds.
+pub const TICK_MICROS: u16 = 200;
+
+/// Tick length scaled from medium.
+pub fn tick_micros(intensity: u8, medium: u16) -> u16 {
+    let medium = u32::from(medium);
+    let on = match intensity {
+        0 => 0,
+        1 => medium / 2,
+        2 => medium,
+        _ => medium * 7 / 4,
+    };
+    on.min(u32::from(u16::MAX)) as u16
+}
+
 /// Pulse length per Steam intensity.
 pub fn pulse_micros(intensity: u8) -> u16 {
     match intensity {

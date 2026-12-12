@@ -29,3 +29,12 @@ fn rumble_report_layout() {
     let r = rumble_report(0x1234, 0xabcd);
     assert_eq!(r, [0x80, 0, 0, 0, 0x34, 0x12, 0, 0xcd, 0xab, 0]);
 }
+
+#[test]
+fn tick_lengths_scale_from_medium() {
+    assert_eq!(tick_micros(0, 200), 0);
+    assert_eq!(tick_micros(1, 200), 100);
+    assert_eq!(tick_micros(2, 200), 200);
+    assert_eq!(tick_micros(3, 200), 350);
+    assert_eq!(tick_micros(3, 60000), u16::MAX);
+}

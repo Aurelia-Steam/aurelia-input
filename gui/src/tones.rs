@@ -56,7 +56,7 @@ pub struct Tones {
     grip_strength: f32,
     grip_ms: u32,
     /// Trackpad strength percent, left/right.
-    pad_strength: [u16; 2],
+    tick_micros: [u16; 2],
     /// Trackpad tick spacing, left/right.
     tick_spacing: [f32; 2],
     /// Built-in effect or script probe.
@@ -89,7 +89,7 @@ impl Default for Tones {
             raw_side: None,
             grip_strength: 0.5,
             grip_ms: 300,
-            pad_strength: [100, 100],
+            tick_micros: [aurelia_input::device::TICK_MICROS; 2],
             tick_spacing: [0.09, 0.09],
             probe_id: 0,
             probe_gain: 0,
@@ -110,8 +110,8 @@ impl Tones {
         let Ok(s) = conn.get::<Settings>("settings.get", json!({})) else {
             return;
         };
-        let strength = s.trackpad_strength;
-        self.pad_strength = [strength.left, strength.right];
+        let tick = s.trackpad_tick_micros;
+        self.tick_micros = [tick.left, tick.right];
         let tick = s.tuning.haptic_tick_distance;
         self.tick_spacing = [tick.left, tick.right];
         let c = s.chime;
@@ -436,50 +436,58 @@ impl Tones {
     fn feel(&mut self, ui: &mut Ui, conn: &mut Conn) {
         ui.add_space(6.0);
         ui.label(RichText::new("Trackpad feel").strong());
-        egui::Grid::new("pad-feel")
-            .num_columns(4)
-            .spacing([18.0, 8.0])
+        ui.horizontal_top(|ui| {
+            for (i, (name, key)) in [("Left trackpad", "left"), ("Right trackpad", "right")]
+                .into_iter()
+                .enumerate()
+            {
+                ui.push_id(key, |ui| {
+                    ui.vertical(|ui| self.feel_box(ui, conn, i, name, key))
+                });
+            }
+        });
+    }
+
+    /// One trackpad's strength and spacing.
+    fn feel_box(&mut self, ui: &mut Ui, conn: &mut Conn, i: usize, name: &str, key: &str) {
+        egui::Frame::group(ui.style())
+            .inner_margin(12.0)
             .show(ui, |ui| {
-                for (i, (name, key)) in [("Left trackpad", "left"), ("Right trackpad", "right")]
-                    .into_iter()
-                    .enumerate()
-                {
-                    ui.label(name);
-                    let r = ui.add(
-                        egui::Slider::new(&mut self.pad_strength[i], 0..=200)
-                            .text("strength")
-                            .suffix(" %"),
-                    );
-                    let strength_done = r.drag_stopped() || (r.changed() && !r.dragged());
-                    let r = ui.add(
-                        egui::Slider::new(&mut self.tick_spacing[i], 0.02..=1.0)
-                            .text("tick spacing")
-                            .max_decimals(2),
-                    );
-                    let spacing_done = r.drag_stopped() || (r.changed() && !r.dragged());
-                    let test = ui
-                        .button("▶ Tick")
-                        .on_hover_text("One medium tick at this strength")
-                        .clicked();
-                    ui.end_row();
-                    if strength_done {
-                        let patch = json!({ "trackpad_strength": { key: self.pad_strength[i] } });
-                        self.status = save(conn, patch, "trackpad strength");
-                    }
-                    if spacing_done {
-                        let patch = json!({ "tuning": { "haptic_tick_distance": {
-                            key: (self.tick_spacing[i] * 100.0).round() / 100.0
-                        } } });
-                        self.status = save(conn, patch, "tick spacing");
-                    }
-                    if strength_done || test {
-                        let micros = u32::from(aurelia_input::device::pulse_micros(2))
-                            * u32::from(self.pad_strength[i])
-                            / 100;
-                        let params = json!({ "side": key, "micros": micros.min(65535) });
-                        if let Err(e) = conn.call("haptics.pulse", params) {
-                            self.status = e;
-                        }
+                ui.set_width(FEEL_WIDTH);
+                ui.spacing_mut().slider_width = FEEL_WIDTH - 90.0;
+                ui.label(RichText::new(name).strong());
+                ui.add_space(4.0);
+                ui.label("Tick strength (pulse length)");
+                let r = ui.add(
+                    egui::Slider::new(&mut self.tick_micros[i], 0..=3000)
+                        .logarithmic(true)
+                        .suffix(" µs"),
+                );
+                let strength_done = r.drag_stopped() || (r.changed() && !r.dragged());
+                ui.add_space(6.0);
+                ui.label("Tick spacing (pad travel)");
+                let r = ui
+                    .add(egui::Slider::new(&mut self.tick_spacing[i], 0.02..=1.0).max_decimals(2));
+                let spacing_done = r.drag_stopped() || (r.changed() && !r.dragged());
+                ui.add_space(6.0);
+                let test = ui
+                    .button("▶ Test tick")
+                    .on_hover_text("One medium tick at this strength")
+                    .clicked();
+                if strength_done {
+                    let patch = json!({ "trackpad_tick_micros": { key: self.tick_micros[i] } });
+                    self.status = save(conn, patch, "tick strength");
+                }
+                if spacing_done {
+                    let patch = json!({ "tuning": { "haptic_tick_distance": {
+                        key: (self.tick_spacing[i] * 100.0).round() / 100.0
+                    } } });
+                    self.status = save(conn, patch, "tick spacing");
+                }
+                if strength_done || test {
+                    let params = json!({ "side": key, "micros": self.tick_micros[i] });
+                    if let Err(e) = conn.call("haptics.pulse", params) {
+                        self.status = e;
                     }
                 }
             });
@@ -606,6 +614,8 @@ impl Tones {
 }
 
 const CARD: egui::Vec2 = egui::vec2(150.0, 64.0);
+/// Width of one trackpad box.
+const FEEL_WIDTH: f32 = 330.0;
 
 /// Toggle card for a trackpad LRA.
 fn pad_card(ui: &mut Ui, name: &str, on: &mut bool, raw: bool) {
