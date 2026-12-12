@@ -3,6 +3,7 @@
 /// Changes whenever this crate rebuilds.
 pub const BUILD: &str = env!("AURELIA_INPUT_BUILD");
 
+pub mod appinfo;
 pub mod binding;
 #[cfg(unix)]
 pub mod client;

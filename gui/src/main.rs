@@ -77,16 +77,21 @@ impl App {
     }
 
     fn reload(&mut self) {
-        if let Ok(s) = self.conn.call("status", json!({})) {
-            self.status = s;
-        }
         self.controls.refresh(&mut self.conn);
+        self.fetch_status();
         self.games.refresh(&mut self.conn);
         self.settings.refresh(&mut self.conn);
         if self.controls.listen {
             let _ = self.conn.call("input.capture", json!({ "enabled": true }));
         }
         self.loaded = true;
+    }
+
+    fn fetch_status(&mut self) {
+        if let Ok(s) = self.conn.call("status", json!({})) {
+            self.controls.set_running(&mut self.conn, &s);
+            self.status = s;
+        }
     }
 
     fn handle_events(&mut self) {
@@ -122,11 +127,7 @@ impl App {
                 }
                 "settings" => self.settings.set_from_event(&e["settings"]),
                 "layouts" => self.controls.refresh(&mut self.conn),
-                "mode" | "session" | "controllers" => {
-                    if let Ok(s) = self.conn.call("status", json!({})) {
-                        self.status = s;
-                    }
-                }
+                "mode" | "session" | "controllers" => self.fetch_status(),
                 _ => {}
             }
         }
@@ -180,10 +181,15 @@ impl App {
                 ui.label(format!("🎮 {}", c["name"].as_str().unwrap_or("?")));
             }
             ui.separator();
-            ui.label(format!(
-                "Gamepad layout: {}",
-                self.status["gamepad_layout"].as_str().unwrap_or("—")
-            ));
+            let steam = &self.status["steam_layout"];
+            let gamepad = match steam["title"].as_str() {
+                Some(title) => format!("{title} (Steam)"),
+                None => self.status["gamepad_layout"]
+                    .as_str()
+                    .unwrap_or("—")
+                    .to_string(),
+            };
+            ui.label(format!("Gamepad layout: {gamepad}"));
             ui.label(format!(
                 "Desktop layout: {}",
                 self.status["desktop_layout"].as_str().unwrap_or("—")

@@ -261,7 +261,12 @@ impl Layout {
         }
         Ok(Imported {
             layout: Layout {
-                name: config.title.clone().unwrap_or_default(),
+                // Skip localisation tokens like #Title.
+                name: config
+                    .title
+                    .clone()
+                    .filter(|t| !t.starts_with('#'))
+                    .unwrap_or_default(),
                 description: config.description.clone().unwrap_or_default(),
                 sources,
             },

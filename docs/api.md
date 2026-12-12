@@ -136,10 +136,24 @@ Any other id, such as `heroic:legendary:Quail`, only applies through `session.st
 - `session.start` tells the daemon a game is running. The gamepad layout is then picked in this order:
   1. the session's `layout`,
   2. the game's assigned layout,
-  3. `settings.gamepad_layout`,
-  4. `passthrough`.
+  3. for a `steam:<appid>` game with `settings.steam_game_layouts` on (the default), Steam's own layout for it (see below),
+  4. `settings.gamepad_layout`,
+  5. `passthrough`.
 
   A missing layout falls back to `passthrough`.
+
+  Steam's layout is looked up the way Steam picks one for the Steam Controller (2026). The most recently logged-in account comes first.
+  1. Your choice in `configset_controller_triton.vdf`: your own save, a workshop config or a template.
+  2. Your saved layout for the game with `controller_type` `controller_triton`.
+  3. The game's default from `appcache/appinfo.vdf` (`steamcontrollertemplateindex`):
+     - 1 is the developer's workshop config, found in `steamapps/workshop/content/241100`;
+     - 13 is the game's own Steam Input manifest;
+     - 2 and 12 are `gamepad_fps`, 4 and 5 `gamepad_joystick`, 6 `wasd`, anything else `gamepad+mouse`.
+
+     Templates come from the Steam Deck family first, since Steam has none for the Triton, then Xbox One. This index table comes from community projects, not from Valve.
+  4. A saved layout for another controller.
+
+  The file is converted when the session starts and is never written to the store. `status.steam_layout` and `session.steam_layout` show it as a `steam.layouts` row plus `reason`, and `gamepad_layout` is then its id.
 - Pass the game's `pid` so the session ends by itself when that process exits; the daemon checks once a second. Otherwise call `session.stop`.
 - `session.start` switches to gamepad mode unless you pass `mode`.
 
@@ -171,7 +185,7 @@ Params are a JSON object; `{}` or omitted when none are needed.
 | `hello` | — | name, version, protocol, schema, topics |
 | `steam.layouts` | — | Every layout Steam keeps on disk: `[{kind, title, path, app?, game?, controller?, id}]`. `kind` is `preset` (controller_base/templates), `default` (Steam's own desktop, chord and Big Picture configs), `user` (your saved layouts per game from `Steam Controller Configs/<account>/config/<app>/`) or `workshop` (downloaded configs; `app` comes from your configsets). Files without presets are left out. |
 | `steam.layout` | `path`, `set?` | One of those files converted, not saved: `{layout, warnings}`. Only paths inside a Steam install are accepted. |
-| `status` | — | `mode`, `desktop_layout`, `gamepad_layout` (resolved ids), `session`, `controllers`, `capture`, `virtual_devices` (shared keyboard and mouse), `virtual_pads` (one per connected controller), `input_backend` (the one running), `held_hidraw` (puck hidraw nodes held open, `steam` backend only), `build` (changes with every rebuild), `store` |
+| `status` | — | `mode`, `desktop_layout`, `gamepad_layout` (resolved ids), `session`, `controllers`, `capture`, `virtual_devices` (shared keyboard and mouse), `virtual_pads` (one per connected controller), `input_backend` (the one running), `steam_layout` (Steam's layout applied for the running game, or null), `held_hidraw` (puck hidraw nodes held open, `steam` backend only), `build` (changes with every rebuild), `store` |
 | `schema.get` | — | the [schema](#schema) |
 | `controllers.list` | — | `[{id, name, vendor, product, path, touchpads, motion}]` |
 | `layouts.list` | — | `[{id, name, description?, origin}]` |
@@ -231,7 +245,7 @@ A session object looks like `{game, layout, pid, started, detected}`, where `lay
 }
 ```
 
-`gamepad_layout` is optional (no value means `passthrough`). `trackpad_tick_gain_db` (`{left, right}`, −40–12 dB, default −7 like Steam) is the gain of the medium movement tick per trackpad, played as the firmware TICK command (report 0x82). Low ticks are 6 dB quieter, high ticks 4 dB louder; −40 turns ticks off. The click pulse is `click_pulse_micros`. `haptic_tick_distance` in `tuning` is per side too (`{left, right}`; a single number sets both). `led_brightness` (0–100, optional) sets the Steam button LED on every controller as it connects; leave it out to keep the controller's own setting. Ranges are checked: for example `stick_mouse_deadzone` must be 0–0.9, `mode_hold_seconds` 0.1–10 and `popup.ms` 500–60000. Hand edits to `settings.json` take effect within a second. `mouse_joystick_speed` (0.1–100) is the swipe speed, in trackpad units per second (the pad spans −1 to 1), that gives full stick deflection in the `mouse_joystick` and trackpad `joystick_camera` modes.
+`gamepad_layout` is optional (no value means `passthrough`). `steam_game_layouts` (default true) applies Steam's layout to Steam games that have none assigned. `trackpad_tick_gain_db` (`{left, right}`, −40–12 dB, default −7 like Steam) is the gain of the medium movement tick per trackpad, played as the firmware TICK command (report 0x82). Low ticks are 6 dB quieter, high ticks 4 dB louder; −40 turns ticks off. The click pulse is `click_pulse_micros`. `haptic_tick_distance` in `tuning` is per side too (`{left, right}`; a single number sets both). `led_brightness` (0–100, optional) sets the Steam button LED on every controller as it connects; leave it out to keep the controller's own setting. Ranges are checked: for example `stick_mouse_deadzone` must be 0–0.9, `mode_hold_seconds` 0.1–10 and `popup.ms` 500–60000. Hand edits to `settings.json` take effect within a second. `mouse_joystick_speed` (0.1–100) is the swipe speed, in trackpad units per second (the pad spans −1 to 1), that gives full stick deflection in the `mouse_joystick` and trackpad `joystick_camera` modes.
 
 `input_backend` picks how the daemon reads the Steam Controller (2026): `"sdl"` (default), `"evdev"` or `"steam"`; other values are refused. `"steam"` registers the controller the way Steam does: SDL reads it, every puck hidraw interface is held open (so hid-steam drops its own gamepad devices), and each virtual pad is created exactly like Steam's (`Microsoft X-Box 360 pad N`, 28de:11ff, version 1, sticks ±32767). SDL hides 28de:11ff pads unless `SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1` is set, so `aurelia-input launch` sets that, and adds the Triton ids to `SDL_GAMECONTROLLER_IGNORE_DEVICES`, whenever the daemon runs this backend. It is read once when the daemon starts, so a change takes effect only after a restart (`status.input_backend` shows the one running).
 

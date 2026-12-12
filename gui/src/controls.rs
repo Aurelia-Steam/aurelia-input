@@ -6,7 +6,7 @@ use aurelia_input::output::keys::{KEYS, MOUSE_BUTTONS};
 use aurelia_input::schema::{self, Check, ModeInfo, SettingInfo, input_alias};
 use egui::{Color32, RichText, Ui};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::conn::Conn;
 use crate::keys;
@@ -57,6 +57,14 @@ impl SteamRow {
         }
         text
     }
+}
+
+/// Steam layout the daemon applied.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RunningRow {
+    #[serde(flatten)]
+    pub row: SteamRow,
+    pub reason: String,
 }
 
 /// Steam groups, in list order.
@@ -180,6 +188,8 @@ pub struct Controls {
     pub steam: Vec<SteamRow>,
     /// Steam layout open, unsaved.
     viewing: Option<SteamRow>,
+    /// Applied for the running game.
+    running: Option<RunningRow>,
     pub current: Option<String>,
     layout: Layout,
     saved: Layout,
@@ -292,6 +302,20 @@ impl Controls {
         }
     }
 
+    /// Track the game's Steam layout.
+    pub fn set_running(&mut self, conn: &mut Conn, status: &Value) {
+        let next: Option<RunningRow> = serde_json::from_value(status["steam_layout"].clone()).ok();
+        let changed =
+            next.as_ref().map(|r| &r.row.path) != self.running.as_ref().map(|r| &r.row.path);
+        self.running = next;
+        if changed
+            && !self.dirty()
+            && let Some(r) = self.running.clone()
+        {
+            self.view_steam(conn, r.row);
+        }
+    }
+
     /// Open a Steam layout unsaved.
     fn view_steam(&mut self, conn: &mut Conn, row: SteamRow) {
         let reply = conn
@@ -303,7 +327,10 @@ impl Controls {
                     .map_err(|e| e.to_string())
             });
         match reply {
-            Ok((layout, warnings)) => {
+            Ok((mut layout, warnings)) => {
+                if layout.name.is_empty() {
+                    layout.name = row.title.clone();
+                }
                 self.layout = layout.clone();
                 self.saved = layout;
                 self.current = None;
@@ -492,6 +519,19 @@ impl Controls {
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .selected_text(current)
                 .show_ui(ui, |ui| {
+                    if let Some(run) = &self.running {
+                        ui.label(RichText::new("Running game").strong());
+                        let open = self
+                            .viewing
+                            .as_ref()
+                            .is_some_and(|v| v.path == run.row.path);
+                        let text = format!("{}  ({}, in use)", run.row.label(), run.reason);
+                        if ui.selectable_label(open, text).clicked() {
+                            steam_pick = Some(run.row.clone());
+                            ui.close();
+                        }
+                        ui.separator();
+                    }
                     ui.label(RichText::new("My layouts").strong());
                     for r in &self.rows {
                         let text = format!("{}  ({}, {})", r.name, r.id, r.origin);

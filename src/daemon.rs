@@ -71,15 +71,25 @@ struct Session {
 }
 
 impl Session {
-    fn json(&self, resolved: &str) -> Value {
+    fn json(&self, resolved: &str, steam: Value) -> Value {
         json!({
             "game": self.game,
             "layout": resolved,
+            "steam_layout": steam,
             "pid": self.pid,
             "started": self.started,
             "detected": self.detected,
         })
     }
+}
+
+/// Controller type Steam layouts target.
+const STEAM_CONTROLLER: &str = "controller_triton";
+
+/// Steam layout picked for a game.
+struct SteamPick {
+    pick: crate::steam_layouts::GamePick,
+    config: ControllerConfig,
 }
 
 /// Engines for one controller.
@@ -159,6 +169,8 @@ struct Daemon {
     desktop_config: ControllerConfig,
     gamepad_id: String,
     gamepad_config: Option<ControllerConfig>,
+    /// Steam's layout for this game.
+    gamepad_steam: Option<SteamPick>,
     slots: HashMap<u32, Slot>,
     session: Option<Session>,
     conns: HashMap<ConnId, Conn>,
@@ -193,6 +205,7 @@ pub fn run(options: Options) -> Result<(), String> {
         desktop_config: ControllerConfig::default(),
         gamepad_id: PASSTHROUGH.into(),
         gamepad_config: None,
+        gamepad_steam: None,
         slots: HashMap::new(),
         session: None,
         conns: HashMap::new(),
@@ -466,17 +479,19 @@ impl Daemon {
         }
     }
 
-    /// Session, then games, then settings.
+    /// Session layout, else assigned game.
+    fn chosen_gamepad(&self) -> Option<String> {
+        let session = self.session.as_ref()?;
+        session.layout.clone().or_else(|| {
+            let game = session.game.as_ref()?;
+            self.store.games().unwrap_or_default().remove(game)
+        })
+    }
+
+    /// Session, games, Steam, then settings.
     fn resolve_gamepad(&self) -> String {
-        let session = self.session.as_ref();
-        let games = || self.store.games().unwrap_or_default();
-        let wanted = session
-            .and_then(|s| s.layout.clone())
-            .or_else(|| {
-                session
-                    .and_then(|s| s.game.as_ref())
-                    .and_then(|g| games().remove(g))
-            })
+        let wanted = self
+            .chosen_gamepad()
             .or_else(|| self.settings.gamepad_layout.clone())
             .unwrap_or_else(|| PASSTHROUGH.into());
         if self.store.exists(&wanted) {
@@ -485,6 +500,46 @@ impl Daemon {
             eprintln!("aurelia-input: layout {wanted} missing, passthrough");
             PASSTHROUGH.into()
         }
+    }
+
+    /// Steam's layout for the running game.
+    fn steam_pick(&self) -> Option<SteamPick> {
+        if !self.settings.steam_game_layouts || self.chosen_gamepad().is_some() {
+            return None;
+        }
+        let game = self.session.as_ref()?.game.as_ref()?;
+        let app = game
+            .strip_prefix(crate::process::STEAM_PREFIX)?
+            .parse()
+            .ok()?;
+        let pick = crate::steam_layouts::for_app(app, STEAM_CONTROLLER)?;
+        let loaded = std::fs::read_to_string(&pick.layout.path)
+            .map_err(|e| e.to_string())
+            .and_then(|t| ControllerConfig::parse(&t).map_err(|e| e.to_string()))
+            .and_then(|c| Layout::from_config(&c, None));
+        match loaded {
+            Ok(imported) => {
+                eprintln!(
+                    "aurelia-input: {game}: {} ({})",
+                    pick.layout.title, pick.reason
+                );
+                Some(SteamPick {
+                    config: imported.layout.to_config(),
+                    pick,
+                })
+            }
+            Err(e) => {
+                eprintln!("aurelia-input: {game}: Steam layout unusable: {e}");
+                None
+            }
+        }
+    }
+
+    /// Applied Steam layout, for clients.
+    fn steam_json(&self) -> Value {
+        self.gamepad_steam
+            .as_ref()
+            .map_or(Value::Null, |s| json!(s.pick))
     }
 
     /// Rebuild engines from current layouts.
@@ -499,12 +554,18 @@ impl Daemon {
         };
         self.desktop_id = desktop.0;
         self.desktop_config = desktop.1.to_config();
-        self.gamepad_id = self.resolve_gamepad();
-        self.gamepad_config = self
-            .store
-            .layout(&self.gamepad_id)
-            .ok()
-            .map(|l| l.to_config());
+        self.gamepad_steam = self.steam_pick();
+        if let Some(steam) = &self.gamepad_steam {
+            self.gamepad_id = steam.pick.layout.id.clone();
+            self.gamepad_config = Some(steam.config.clone());
+        } else {
+            self.gamepad_id = self.resolve_gamepad();
+            self.gamepad_config = self
+                .store
+                .layout(&self.gamepad_id)
+                .ok()
+                .map(|l| l.to_config());
+        }
         // Keep pads; swap engines only.
         let ids: Vec<u32> = self.slots.keys().copied().collect();
         for id in ids {
@@ -577,7 +638,7 @@ impl Daemon {
     fn session_json(&self) -> Value {
         self.session
             .as_ref()
-            .map_or(Value::Null, |s| s.json(&self.gamepad_id))
+            .map_or(Value::Null, |s| s.json(&self.gamepad_id, self.steam_json()))
     }
 
     fn end_session(&mut self, reason: &str) {
@@ -680,12 +741,14 @@ impl Daemon {
     fn tray_detail(&self) {
         #[cfg(feature = "tray")]
         if let Some(tray) = &self.tray {
-            let name = |id: &str| {
-                self.store
-                    .layout(id)
-                    .map_or_else(|_| "Passthrough".to_string(), |l| l.name)
+            let name = match &self.gamepad_steam {
+                Some(s) => format!("{} (Steam)", s.pick.layout.title),
+                None => self
+                    .store
+                    .layout(&self.gamepad_id)
+                    .map_or_else(|_| "Passthrough".to_string(), |l| l.name),
             };
-            let mut line = format!("Gamepad layout: {}", name(&self.gamepad_id));
+            let mut line = format!("Gamepad layout: {name}");
             if let Some(game) = self.session.as_ref().and_then(|s| s.game.as_ref()) {
                 line += &format!(" ({game})");
             }
@@ -698,6 +761,7 @@ impl Daemon {
             "mode": self.switch.mode(),
             "desktop_layout": self.desktop_id,
             "gamepad_layout": self.gamepad_id,
+            "steam_layout": self.steam_json(),
             "session": self.session_json(),
             "controllers": self.controllers_json(),
             "capture": self.capturing(),

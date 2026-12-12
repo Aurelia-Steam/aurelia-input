@@ -173,6 +173,15 @@ impl SettingsPage {
                             }
                         });
                     ui.end_row();
+                    ui.label("Steam games");
+                    apply |= ui
+                        .checkbox(
+                            &mut s.steam_game_layouts,
+                            "Use Steam's layout: yours, else the game's default",
+                        )
+                        .on_hover_text("Games assigned on the Games page keep theirs")
+                        .changed();
+                    ui.end_row();
                     ui.label("Input backend");
                     ui.horizontal(|ui| {
                         use aurelia_input::settings::InputBackend;

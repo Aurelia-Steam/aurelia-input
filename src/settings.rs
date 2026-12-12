@@ -84,6 +84,8 @@ pub struct Settings {
     pub led_brightness: Option<u8>,
     /// Read on daemon start only.
     pub input_backend: InputBackend,
+    /// Use Steam's layout for Steam games.
+    pub steam_game_layouts: bool,
 }
 
 impl Default for Settings {
@@ -100,6 +102,7 @@ impl Default for Settings {
             gamepad_layout: None,
             led_brightness: None,
             input_backend: InputBackend::Sdl,
+            steam_game_layouts: true,
         }
     }
 }
