@@ -90,7 +90,7 @@ fn rank(p: &ProcessInfo) -> u8 {
     }
 }
 
-/// Any running Steam game, assigned or not.
+/// Any running Steam game.
 pub fn running_steam_game(processes: &[ProcessInfo]) -> Option<(String, u32)> {
     processes
         .iter()

@@ -567,7 +567,7 @@ impl Daemon {
         if self.dismissed.is_some_and(|p| !process_alive(p)) {
             self.dismissed = None;
         }
-        // Assigned games first, then any Steam game.
+        // Assigned first, then any Steam.
         let Some((game, pid)) = games
             .keys()
             .find_map(|g| crate::process::find(g, &running).map(|pid| (g.clone(), pid)))
