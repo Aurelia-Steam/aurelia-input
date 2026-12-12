@@ -85,11 +85,11 @@ pub fn sweep_report(sweep: Sweep) -> [u8; 9] {
     ]
 }
 
-/// Triton: 1 left, 0 right.
+/// Valve: 1 left, 2 right, 3 both.
 fn side_byte(side: crate::engine::PadSide) -> u8 {
     match side {
         crate::engine::PadSide::Left => 1,
-        crate::engine::PadSide::Right => 0,
+        crate::engine::PadSide::Right => 2,
     }
 }
 

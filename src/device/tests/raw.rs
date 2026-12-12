@@ -86,7 +86,7 @@ fn steam_controller_layout_matches_hardware() {
 fn pulse_report_layout() {
     use crate::engine::PadSide;
     let report = pulse_report(PadSide::Right, 0x0102, 0, 1);
-    assert_eq!(report, [0x81, 0, 0x02, 0x01, 0, 0, 1, 0]);
+    assert_eq!(report, [0x81, 2, 0x02, 0x01, 0, 0, 1, 0]);
     assert_eq!(pulse_report(PadSide::Left, 1, 0, 1)[1], 1);
     assert_eq!(pulse_micros(0), 0);
     assert!(pulse_micros(3) > pulse_micros(1));
