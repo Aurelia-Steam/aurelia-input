@@ -108,3 +108,21 @@ fn sweep_report_layout() {
     assert_eq!(u16::from_le_bytes([r[5], r[6]]), 400);
     assert_eq!(u16::from_le_bytes([r[7], r[8]]), 1200);
 }
+
+#[test]
+fn tone_report_layout() {
+    let r = tone_report(CHIME_TONE);
+    assert_eq!(r[..3], [0x83, BOTH_PADS, 0]);
+    assert_eq!(u16::from_le_bytes([r[3], r[4]]), 1960);
+    assert_eq!(u16::from_le_bytes([r[5], r[6]]), 135);
+    assert_eq!(r[7..], [0, 0, 0]);
+}
+
+#[test]
+fn fall_report_goes_down_on_both_pads() {
+    let r = fall_report();
+    assert_eq!(r[..2], [0x84, BOTH_PADS]);
+    let start = u16::from_le_bytes([r[5], r[6]]);
+    let end = u16::from_le_bytes([r[7], r[8]]);
+    assert!(start > end);
+}

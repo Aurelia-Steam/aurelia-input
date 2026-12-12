@@ -93,25 +93,71 @@ fn side_byte(side: crate::engine::PadSide) -> u8 {
     }
 }
 
-/// Rising sweep: now desktop.
-pub fn desktop_chime(side: crate::engine::PadSide) -> Sweep {
-    chime(side, 400, 1200)
+/// Triton LFO tone output report.
+pub const HAPTIC_TONE_REPORT: u8 = 0x83;
+/// Side byte for both pads.
+pub const BOTH_PADS: u8 = 3;
+
+/// Steady tone on both pads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tone {
+    /// Gain; 0 is full scale.
+    pub gain_db: i8,
+    pub hz: u16,
+    pub duration_ms: u16,
+    /// Volume wobble; 0 is steady.
+    pub lfo_hz: u16,
+    pub lfo_depth: u8,
 }
 
-/// Falling sweep: now gamepad.
-pub fn gamepad_chime(side: crate::engine::PadSide) -> Sweep {
-    chime(side, 1200, 400)
+/// LFO tone report bytes.
+pub fn tone_report(tone: Tone) -> [u8; 10] {
+    let [h0, h1] = tone.hz.to_le_bytes();
+    let [d0, d1] = tone.duration_ms.to_le_bytes();
+    let [l0, l1] = tone.lfo_hz.to_le_bytes();
+    let [gain] = tone.gain_db.to_le_bytes();
+    [
+        HAPTIC_TONE_REPORT,
+        BOTH_PADS,
+        gain,
+        h0,
+        h1,
+        d0,
+        d1,
+        l0,
+        l1,
+        tone.lfo_depth,
+    ]
 }
 
-fn chime(side: crate::engine::PadSide, start_hz: u16, end_hz: u16) -> Sweep {
-    Sweep {
-        side,
-        gain_db: 0,
-        duration_ms: 180,
-        start_hz,
-        end_hz,
-    }
+/// Mode switch click, microseconds.
+pub const CHIME_CLICK_MICROS: u16 = 20000;
+/// Pause between click and beep.
+pub const CHIME_GAP_MS: u64 = 50;
+/// Falling beep, other mode.
+pub const CHIME_FALL: Sweep = Sweep {
+    side: crate::engine::PadSide::Left,
+    gain_db: 0,
+    duration_ms: 135,
+    start_hz: 1960,
+    end_hz: 1200,
+};
+
+/// Falling beep on both pads.
+pub fn fall_report() -> [u8; 9] {
+    let mut report = sweep_report(CHIME_FALL);
+    report[1] = BOTH_PADS;
+    report
 }
+
+/// Beep matched to a keypad sample.
+pub const CHIME_TONE: Tone = Tone {
+    gain_db: 0,
+    hz: 1960,
+    duration_ms: 135,
+    lfo_hz: 0,
+    lfo_depth: 0,
+};
 
 /// Triton haptic pulse output report.
 pub const HAPTIC_PULSE_REPORT: u8 = 0x81;

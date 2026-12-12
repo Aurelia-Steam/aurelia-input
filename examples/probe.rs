@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use aurelia_input::device::{Change, Controllers, desktop_chime, gamepad_chime};
+use aurelia_input::device::{Change, Controllers};
 use aurelia_input::engine::{CLICK_HAPTIC_INTENSITY, Haptic, PadSide};
 use aurelia_input::output::{Rumble, is_virtual};
 use aurelia_input::{ControllerConfig, Engine, Mode, ModeSwitch, Output, PadState, Stick, Touch};
@@ -81,13 +81,7 @@ fn main() {
             let (pad, switched) = switch.update(&raw, seconds);
             if let Some(mode) = switched {
                 println!("   mode: {mode:?}");
-                for side in [PadSide::Left, PadSide::Right] {
-                    let chime = match mode {
-                        Mode::Desktop => desktop_chime(side),
-                        Mode::Gamepad => gamepad_chime(side),
-                    };
-                    pads.sweep(id, chime);
-                }
+                pads.mode_chime(id, mode);
             }
             let active = match switch.mode() {
                 Mode::Gamepad => mapped.as_mut(),

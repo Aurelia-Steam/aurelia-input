@@ -24,9 +24,11 @@ use sdl3_sys::sensor::{SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO, SDL_SensorType};
 use sdl3_sys::stdinc::SDL_free;
 
 use super::{
-    SDL_BUTTON_COUNT, Sweep, pad_from_raw, pulse_micros, pulse_report, sweep_report, touch_from_sdl,
+    CHIME_CLICK_MICROS, CHIME_GAP_MS, CHIME_TONE, SDL_BUTTON_COUNT, Sweep, Tone, fall_report,
+    pad_from_raw, pulse_micros, pulse_report, sweep_report, tone_report, touch_from_sdl,
 };
 use crate::engine::{Haptic, PadSide};
+use crate::mode::Mode;
 use crate::pad::{Motion, PadState, Touch};
 
 /// One connected controller.
@@ -61,6 +63,8 @@ struct Open {
     hidraw: OnceCell<Option<File>>,
     /// Pulse playing per side: end, length.
     playing: [Cell<Option<(Instant, u16)>>; 2],
+    /// Report due later: when, bytes.
+    pending: Cell<Option<(Instant, Vec<u8>)>>,
 }
 
 /// All controllers SDL can see.
@@ -106,6 +110,15 @@ impl Controllers {
 
     /// Refresh devices and their state.
     pub fn update(&mut self) -> Vec<Change> {
+        let now = Instant::now();
+        for open in &self.open {
+            match open.pending.take() {
+                Some((due, report)) if now >= due => {
+                    open.send_effect(&report);
+                }
+                later => open.pending.set(later),
+            }
+        }
         let mut changes = Vec::new();
         let ids = present_ids();
         self.open.retain(|o| {
@@ -146,6 +159,7 @@ impl Controllers {
                 no_pulse: Cell::new(false),
                 hidraw: OnceCell::new(),
                 playing: Default::default(),
+                pending: Cell::new(None),
             });
         }
         changes
@@ -211,6 +225,30 @@ impl Controllers {
         let end = now + Duration::from_micros(cycle * u64::from(repeat.max(1)));
         slot.set(Some((end, on_us)));
         open.send_effect(&pulse_report(side, on_us, off_us, repeat))
+    }
+
+    /// Click then beep; falls for gamepad.
+    pub fn mode_chime(&self, id: u32, mode: Mode) -> bool {
+        let Some(open) = self.open.iter().find(|o| o.info.id == id) else {
+            return false;
+        };
+        let left = self.pulse(id, PadSide::Left, CHIME_CLICK_MICROS, 0, 1);
+        let right = self.pulse(id, PadSide::Right, CHIME_CLICK_MICROS, 0, 1);
+        let due = Instant::now() + Duration::from_millis(CHIME_GAP_MS);
+        let report = match mode {
+            Mode::Desktop => tone_report(CHIME_TONE).to_vec(),
+            Mode::Gamepad => fall_report().to_vec(),
+        };
+        open.pending.set(Some((due, report)));
+        left || right
+    }
+
+    /// Steady tone on both pads.
+    pub fn tone(&self, id: u32, tone: Tone) -> bool {
+        self.open
+            .iter()
+            .find(|o| o.info.id == id)
+            .is_some_and(|open| open.send_effect(&tone_report(tone)))
     }
 
     /// Audible sweep on one pad.
