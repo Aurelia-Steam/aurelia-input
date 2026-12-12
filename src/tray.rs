@@ -16,8 +16,6 @@ use crate::mode::Mode;
 pub const APP_NAME: &str = "Aurelia Input";
 /// Popup display time.
 pub const POPUP_MS: u32 = 4000;
-/// How to switch by hand.
-pub const SWITCH_HINT: &str = "Hold ≡ for one second to switch.";
 
 /// Logo pixmaps; see tools/tray_icons.sh.
 const LOGOS: [(usize, &[u8]); 4] = [
@@ -72,12 +70,9 @@ pub fn controller_status(names: &[String]) -> String {
     }
 }
 
-/// Popup title and body.
-pub fn popup_text(mode: Mode) -> (String, String) {
-    (
-        format!("{} mode", mode.label()),
-        format!("{}\n{SWITCH_HINT}", mode.description()),
-    )
+/// Popup title, no body.
+pub fn popup_text(mode: Mode) -> String {
+    format!("{} mode", mode.label())
 }
 
 struct Icon {
@@ -218,12 +213,11 @@ fn popup_loop(modes: Receiver<Mode>) {
         if let Some(old) = last.take() {
             old.close();
         }
-        let (summary, body) = popup_text(mode);
+        let summary = popup_text(mode);
         let mut popup = Notification::new();
         popup
             .appname(APP_NAME)
             .summary(&summary)
-            .body(&body)
             .icon(mode.icon_name())
             .timeout(Timeout::Milliseconds(POPUP_MS))
             .hint(Hint::Transient(true));

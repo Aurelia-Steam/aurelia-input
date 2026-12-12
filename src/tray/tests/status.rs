@@ -10,11 +10,9 @@ fn status_names_controllers() {
 }
 
 #[test]
-fn popup_names_mode_and_hint() {
-    let (title, body) = popup_text(Mode::Desktop);
-    assert_eq!(title, "Desktop mode");
-    assert!(body.starts_with("Controller drives mouse"));
-    assert!(body.ends_with(SWITCH_HINT));
+fn popup_is_mode_title_only() {
+    assert_eq!(popup_text(Mode::Desktop), "Desktop mode");
+    assert_eq!(popup_text(Mode::Gamepad), "Gamepad mode");
 }
 
 #[test]

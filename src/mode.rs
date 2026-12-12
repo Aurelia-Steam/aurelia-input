@@ -36,14 +36,6 @@ impl Mode {
         }
     }
 
-    /// What the controller drives.
-    pub fn description(self) -> &'static str {
-        match self {
-            Self::Gamepad => "Controller drives the virtual gamepad.",
-            Self::Desktop => "Controller drives mouse and keyboard.",
-        }
-    }
-
     pub fn toggled(self) -> Self {
         match self {
             Self::Gamepad => Self::Desktop,
