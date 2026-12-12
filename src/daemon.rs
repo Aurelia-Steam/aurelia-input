@@ -3,6 +3,7 @@
 //! Owns controllers, virtual devices, layouts.
 //! API: JSON-RPC over a Unix socket.
 
+mod pads;
 mod server;
 
 use std::collections::{BTreeSet, HashMap};
@@ -14,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::config::ControllerConfig;
-use crate::device::{Change, ControllerInfo, Controllers};
+use crate::device::{Change, ControllerInfo};
 use crate::engine::{Engine, Output, PadSide, input_pressed};
 use crate::layout::Layout;
 use crate::mode::{Mode, ModeSwitch};
@@ -24,6 +25,7 @@ use crate::rpc::{self, PROTOCOL, Request, RpcError, code};
 use crate::schema::{self, SCHEMA_VERSION};
 use crate::settings::{DESKTOP_LAYOUT, Settings};
 use crate::store::{PASSTHROUGH, Store};
+use pads::Pads;
 use server::{ConnId, Incoming};
 
 /// Input loop period.
@@ -146,7 +148,7 @@ struct Daemon {
     store: Store,
     settings: Settings,
     settings_seen: Option<SystemTime>,
-    pads: Controllers,
+    pads: Pads,
     /// Shared keyboard and mouse.
     desktop: Option<VirtualDesktop>,
     switch: ModeSwitch,
@@ -171,7 +173,9 @@ pub fn run(options: Options) -> Result<(), String> {
     let settings = store.settings()?;
     let socket = options.socket.unwrap_or_else(rpc::socket_path);
     let (_socket_file, incoming) = server::listen(&socket)?;
-    let pads = Controllers::init()?;
+    // Backend changes need a restart.
+    let pads = Pads::init(settings.input_backend)?;
+    eprintln!("aurelia-input: input backend {:?}", pads.backend());
     let desktop = VirtualDesktop::create()
         .inspect_err(|e| eprintln!("aurelia-input: virtual desktop unavailable: {e}"))
         .ok();
@@ -681,6 +685,7 @@ impl Daemon {
             "capture": self.capturing(),
             "virtual_devices": self.desktop.is_some(),
             "virtual_pads": self.slots.values().filter(|s| s.pad.is_some()).count(),
+            "input_backend": self.pads.backend(),
             "store": self.store.root(),
         })
     }

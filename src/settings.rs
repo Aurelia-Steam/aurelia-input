@@ -45,6 +45,17 @@ impl Default for Popup {
     }
 }
 
+/// Where controller input comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InputBackend {
+    /// SDL3 HIDAPI, owns the controller.
+    #[default]
+    Sdl,
+    /// hid-steam's evdev devices, grabbed.
+    Evdev,
+}
+
 /// Everything users can tune.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -69,6 +80,8 @@ pub struct Settings {
     /// Steam button LED, 0 to 100.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub led_brightness: Option<u8>,
+    /// Read on daemon start only.
+    pub input_backend: InputBackend,
 }
 
 impl Default for Settings {
@@ -84,6 +97,7 @@ impl Default for Settings {
             desktop_layout: DESKTOP_LAYOUT.into(),
             gamepad_layout: None,
             led_brightness: None,
+            input_backend: InputBackend::Sdl,
         }
     }
 }

@@ -22,3 +22,10 @@ fn settings_report_caps_at_twenty() {
     assert_eq!(&r[60..63], &[19, 2, 1]);
     assert_eq!(r[63], 0);
 }
+
+#[test]
+fn rumble_report_layout() {
+    // Kernel's steam_ibex_haptic_rumble, packed.
+    let r = rumble_report(0x1234, 0xabcd);
+    assert_eq!(r, [0x80, 0, 0, 0, 0x34, 0x12, 0, 0xcd, 0xab, 0]);
+}

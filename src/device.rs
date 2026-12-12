@@ -1,11 +1,50 @@
 //! Real controllers into PadState.
 
+#[cfg(all(feature = "evdev-input", target_os = "linux"))]
+mod evdev;
+pub mod hidsteam;
 #[cfg(feature = "sdl")]
 mod sdl;
+#[cfg(all(feature = "evdev-input", target_os = "linux"))]
+pub use evdev::EvdevControllers;
 #[cfg(feature = "sdl")]
-pub use sdl::{Change, ControllerInfo, Controllers, sdl_error};
+pub use sdl::{Controllers, sdl_error};
 
 use crate::pad::{Button, PadState, Stick, Touch};
+
+/// One connected controller.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControllerInfo {
+    /// Backend id, stable while connected.
+    pub id: u32,
+    pub name: String,
+    pub vendor: u16,
+    pub product: u16,
+    pub version: u16,
+    /// Device node, e.g. /dev/hidraw2.
+    pub path: String,
+    pub touchpads: i32,
+    /// Gyro and accelerometer both on.
+    pub motion: bool,
+}
+
+/// Hotplug result of one update.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    Added(ControllerInfo),
+    Removed(u32),
+}
+
+/// Triton rumble output report.
+pub const HAPTIC_RUMBLE_REPORT: u8 = 0x80;
+
+/// Rumble report: left low, right high.
+pub fn rumble_report(low: u16, high: u16) -> [u8; 10] {
+    let [l0, l1] = low.to_le_bytes();
+    let [h0, h1] = high.to_le_bytes();
+    // Type, intensity, then per-side speed/gain.
+    [HAPTIC_RUMBLE_REPORT, 0, 0, 0, l0, l1, 0, h0, h1, 0]
+}
 
 /// SDL_GamepadButton numbers, positional.
 pub const SDL_BUTTONS: [(i32, Button); 26] = [

@@ -11,7 +11,7 @@ publish = false
 # System SDL3 for controllers.
 sdl3-sys = { version = "0.7.4", default-features = false, features = ["use-pkg-config"], optional = true }
 
-# Virtual pad output on Linux.
+# Virtual pad output, hid-steam input.
 evdev = { version = "0.13.2", optional = true }
 libc = { version = "0.2", optional = true }
 
@@ -27,10 +27,12 @@ serde_json = "1"
 sdl = ["dep:sdl3-sys", "dep:libc"]
 # Virtual Xbox pad via uinput.
 uinput = ["dep:evdev", "dep:libc"]
+# Read Tritons via hid-steam's evdev.
+evdev-input = ["dep:evdev", "dep:libc"]
 # Tray icon and mode popups.
 tray = ["dep:ksni", "dep:notify-rust"]
 # The aurelia-input daemon binary.
-daemon = ["sdl", "uinput"]
+daemon = ["sdl", "uinput", "evdev-input"]
 
 [[bin]]
 name = "aurelia-input"

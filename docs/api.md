@@ -169,7 +169,7 @@ Params are a JSON object; `{}` or omitted when none are needed.
 | Method | Params | Result |
 |---|---|---|
 | `hello` | — | name, version, protocol, schema, topics |
-| `status` | — | `mode`, `desktop_layout`, `gamepad_layout` (resolved ids), `session`, `controllers`, `capture`, `virtual_devices` (shared keyboard and mouse), `virtual_pads` (one per connected controller), `store` |
+| `status` | — | `mode`, `desktop_layout`, `gamepad_layout` (resolved ids), `session`, `controllers`, `capture`, `virtual_devices` (shared keyboard and mouse), `virtual_pads` (one per connected controller), `input_backend` (the one running), `store` |
 | `schema.get` | — | the [schema](#schema) |
 | `controllers.list` | — | `[{id, name, vendor, product, path, touchpads, motion}]` |
 | `layouts.list` | — | `[{id, name, description?, origin}]` |
@@ -224,11 +224,19 @@ A session object looks like `{game, layout, pid, started, detected}`, where `lay
   "popup": { "enabled": true, "ms": 4000 },
   "start_mode": "gamepad",
   "desktop_layout": "desktop",
-  "gamepad_layout": "heroic-menus"
+  "gamepad_layout": "heroic-menus",
+  "input_backend": "sdl"
 }
 ```
 
 `gamepad_layout` is optional (no value means `passthrough`). `trackpad_strength` (`{left, right}`, percent 0–200, default 100) scales every trackpad haptic on that side: movement ticks and the click pulse. `led_brightness` (0–100, optional) sets the Steam button LED on every controller as it connects; leave it out to keep the controller's own setting. Ranges are checked: for example `stick_mouse_deadzone` must be 0–0.9, `mode_hold_seconds` 0.1–10 and `popup.ms` 500–60000. Hand edits to `settings.json` take effect within a second. `mouse_joystick_speed` (0.1–100) is the swipe speed, in trackpad units per second (the pad spans −1 to 1), that gives full stick deflection in the `mouse_joystick` and trackpad `joystick_camera` modes.
+
+`input_backend` picks how the daemon reads the Steam Controller (2026): `"sdl"` (default) or `"evdev"`; other values are refused. It is read once when the daemon starts, so a change takes effect only after a restart (`status.input_backend` shows the one running).
+
+- `sdl`: SDL3 opens the controller's hidraw node. The kernel's `hid-steam` driver then removes its own gamepad and motion devices, so other programs only see the virtual pad. All haptics work.
+- `evdev`: the daemon reads `hid-steam`'s evdev devices ("Wireless Steam Controller" or "Steam Controller", plus "Steam Controller Motion Sensors") and grabs them, so games see only the virtual pad. SDL still reads other controllers but is told to ignore Valve ids 28de:1302–1305. Rumble goes through `hid-steam`'s force feedback. Trackpad haptics, the mode chime, `haptics.pulse`, `haptics.tone`, `haptics.command`, `haptics.script` and `led_brightness` do nothing here (`played: 0`): they need the hidraw node, and opening it, even write-only, makes `hid-steam` remove the evdev devices. Stick, grip and trackpad touch sensors are not reported by `hid-steam`, so those inputs stay off.
+  - Turn off `hid-steam`'s lizard mode first: `echo N | sudo tee /sys/module/hid_steam/parameters/lizard_mode` (to keep it, add `options hid_steam lizard_mode=0` to `/etc/modprobe.d/hid-steam.conf`). With lizard mode on, `hid-steam` sends no input until ≡ is held for about half a second, and each further ≡ hold switches back to mouse and keyboard emulation. That cuts across the daemon's own hold-≡ mode switch. The daemon prints a warning at start when lizard mode is on.
+  - If another program opens the hidraw node (Steam, or a game using SDL's HIDAPI driver), `hid-steam` removes its evdev devices: the controller disconnects from the daemon and comes back when that program closes it.
 
 ### Schema
 

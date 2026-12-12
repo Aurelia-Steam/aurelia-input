@@ -81,3 +81,26 @@ fn tick_distance_reads_old_number() {
     assert_eq!(next.tuning.haptic_tick_distance.left, 0.2);
     assert_eq!(next.tuning.haptic_tick_distance.right, 0.05);
 }
+
+#[test]
+fn input_backend_defaults_to_sdl() {
+    let s = Settings::default();
+    assert_eq!(s.input_backend, InputBackend::Sdl);
+    let v = serde_json::to_value(&s).unwrap();
+    assert_eq!(v["input_backend"], "sdl");
+}
+
+#[test]
+fn input_backend_accepts_only_known_names() {
+    let s = Settings::default()
+        .merged(&json!({ "input_backend": "evdev" }))
+        .unwrap();
+    assert_eq!(s.input_backend, InputBackend::Evdev);
+    assert!(
+        Settings::default()
+            .merged(&json!({ "input_backend": "hidraw" }))
+            .is_err()
+    );
+    let back = s.merged(&json!({ "input_backend": null })).unwrap();
+    assert_eq!(back.input_backend, InputBackend::Sdl);
+}

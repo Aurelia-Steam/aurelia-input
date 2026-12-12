@@ -16,7 +16,8 @@ use sdl3_sys::gamepad::{
     SDL_SetGamepadEventsEnabled, SDL_SetGamepadSensorEnabled, SDL_UpdateGamepads,
 };
 use sdl3_sys::hints::{
-    SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, SDL_HINT_NO_SIGNAL_HANDLERS, SDL_SetHint,
+    SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES, SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,
+    SDL_HINT_JOYSTICK_HIDAPI_STEAM, SDL_HINT_NO_SIGNAL_HANDLERS, SDL_SetHint,
 };
 use sdl3_sys::init::{SDL_INIT_GAMEPAD, SDL_Init, SDL_Quit};
 use sdl3_sys::joystick::{SDL_JoystickID, SDL_SetJoystickEventsEnabled};
@@ -24,35 +25,12 @@ use sdl3_sys::sensor::{SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO, SDL_SensorType};
 use sdl3_sys::stdinc::SDL_free;
 
 use super::{
-    CLICK_PULSE_MICROS, Chime, SDL_BUTTON_COUNT, Sweep, Tone, pad_from_raw, pulse_micros,
-    pulse_report, sweep_report, tone_report, touch_from_sdl,
+    CLICK_PULSE_MICROS, Change, Chime, ControllerInfo, SDL_BUTTON_COUNT, Sweep, Tone, pad_from_raw,
+    pulse_micros, pulse_report, sweep_report, tone_report, touch_from_sdl,
 };
 use crate::engine::{Haptic, PadSide};
 use crate::mode::Mode;
 use crate::pad::{Motion, PadState, Touch};
-
-/// One connected controller.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ControllerInfo {
-    /// SDL instance id, stable while connected.
-    pub id: u32,
-    pub name: String,
-    pub vendor: u16,
-    pub product: u16,
-    pub version: u16,
-    /// Backend path, e.g. /dev/hidraw2.
-    pub path: String,
-    pub touchpads: i32,
-    /// Gyro and accelerometer both on.
-    pub motion: bool,
-}
-
-/// Hotplug result of one update.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Change {
-    Added(ControllerInfo),
-    Removed(u32),
-}
 
 struct Open {
     info: ControllerInfo,
@@ -93,7 +71,21 @@ unsafe fn text(ptr: *const c_char) -> String {
         .into_owned()
 }
 
+/// Triton ids, SDL hint syntax.
+const TRITON_IDS: &std::ffi::CStr = c"0x28DE/0x1302,0x28DE/0x1303,0x28DE/0x1304,0x28DE/0x1305";
+
 impl Controllers {
+    /// SDL that leaves Tritons alone.
+    pub fn init_without_triton() -> Result<Self, String> {
+        // SAFETY: hints before init, main thread.
+        unsafe {
+            // Never open their hidraw nodes.
+            SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES, TRITON_IDS.as_ptr());
+            SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, c"0".as_ptr());
+        }
+        Self::init()
+    }
+
     /// Start SDL's gamepad subsystem.
     pub fn init() -> Result<Self, String> {
         // SAFETY: plain SDL calls, main thread.
