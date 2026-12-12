@@ -126,13 +126,10 @@ fn tone_report_layout() {
 }
 
 #[test]
-fn chimes_move_one_semitone() {
-    let semitone = 2f32.powf(1.0 / 12.0);
-    let up = f32::from(CHIME_UP_HZ) / f32::from(CHIME_HZ);
-    let down = f32::from(CHIME_HZ) / f32::from(CHIME_DOWN_HZ);
-    assert!((up - semitone).abs() < 0.001, "{up}");
-    assert!((down - semitone).abs() < 0.001, "{down}");
-    let r = chime_report(CHIME_UP_HZ);
-    assert_eq!(r[..2], [0x84, BOTH_PADS]);
-    assert_eq!(u16::from_le_bytes([r[7], r[8]]), CHIME_UP_HZ);
+fn chimes_are_steady_mode_beeps() {
+    assert_ne!(CHIME_DESKTOP_HZ, CHIME_GAMEPAD_HZ);
+    let r = chime_report(CHIME_DESKTOP_HZ);
+    assert_eq!(r[..2], [0x83, BOTH_PADS]);
+    assert_eq!(u16::from_le_bytes([r[3], r[4]]), CHIME_DESKTOP_HZ);
+    assert_eq!(u16::from_le_bytes([r[5], r[6]]), CHIME_MS);
 }

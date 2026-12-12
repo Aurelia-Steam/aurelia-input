@@ -134,26 +134,22 @@ pub fn tone_report(tone: Tone) -> [u8; 10] {
 pub const CHIME_CLICK_MICROS: u16 = 20000;
 /// Pause between click and beep.
 pub const CHIME_GAP_MS: u64 = 50;
-/// Chime pitch, from a keypad sample.
-pub const CHIME_HZ: u16 = 1960;
-/// One semitone above the chime.
-pub const CHIME_UP_HZ: u16 = 2077;
-/// One semitone below the chime.
-pub const CHIME_DOWN_HZ: u16 = 1850;
+/// Desktop chime pitch, tuned by ear.
+pub const CHIME_DESKTOP_HZ: u16 = 1700;
+/// Gamepad chime pitch, tuned by ear.
+pub const CHIME_GAMEPAD_HZ: u16 = 1800;
 /// Chime length.
 pub const CHIME_MS: u16 = 135;
 
-/// Chime sweep on both pads.
-pub fn chime_report(end_hz: u16) -> [u8; 9] {
-    let mut report = sweep_report(Sweep {
-        side: crate::engine::PadSide::Left,
+/// Steady chime beep, both pads.
+pub fn chime_report(hz: u16) -> [u8; 10] {
+    tone_report(Tone {
         gain_db: 0,
+        hz,
         duration_ms: CHIME_MS,
-        start_hz: CHIME_HZ,
-        end_hz,
-    });
-    report[1] = BOTH_PADS;
-    report
+        lfo_hz: 0,
+        lfo_depth: 0,
+    })
 }
 
 /// Triton haptic pulse output report.

@@ -24,8 +24,8 @@ use sdl3_sys::sensor::{SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO, SDL_SensorType};
 use sdl3_sys::stdinc::SDL_free;
 
 use super::{
-    CHIME_CLICK_MICROS, CHIME_DOWN_HZ, CHIME_GAP_MS, CHIME_UP_HZ, SDL_BUTTON_COUNT, Sweep, Tone,
-    chime_report, pad_from_raw, pulse_micros, pulse_report, sweep_report, tone_report,
+    CHIME_CLICK_MICROS, CHIME_DESKTOP_HZ, CHIME_GAMEPAD_HZ, CHIME_GAP_MS, SDL_BUTTON_COUNT, Sweep,
+    Tone, chime_report, pad_from_raw, pulse_micros, pulse_report, sweep_report, tone_report,
     touch_from_sdl,
 };
 use crate::engine::{Haptic, PadSide};
@@ -228,7 +228,7 @@ impl Controllers {
         open.send_effect(&pulse_report(side, on_us, off_us, repeat))
     }
 
-    /// Click, then semitone up or down.
+    /// Click, then a mode beep.
     pub fn mode_chime(&self, id: u32, mode: Mode) -> bool {
         let Some(open) = self.open.iter().find(|o| o.info.id == id) else {
             return false;
@@ -237,8 +237,8 @@ impl Controllers {
         let right = self.pulse(id, PadSide::Right, CHIME_CLICK_MICROS, 0, 1);
         let due = Instant::now() + Duration::from_millis(CHIME_GAP_MS);
         let report = match mode {
-            Mode::Desktop => chime_report(CHIME_UP_HZ),
-            Mode::Gamepad => chime_report(CHIME_DOWN_HZ),
+            Mode::Desktop => chime_report(CHIME_DESKTOP_HZ),
+            Mode::Gamepad => chime_report(CHIME_GAMEPAD_HZ),
         };
         open.pending.set(Some((due, report.to_vec())));
         left || right
