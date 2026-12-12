@@ -1,4 +1,4 @@
-//! Chime tuner: play tones by ear.
+//! Haptic tuner: actuators, feel, tones.
 
 use std::time::{Duration, Instant};
 
@@ -55,6 +55,10 @@ pub struct Tones {
     raw_side: Option<u8>,
     grip_strength: f32,
     grip_ms: u32,
+    /// Trackpad strength percent, left/right.
+    pad_strength: [u16; 2],
+    /// Trackpad tick spacing, left/right.
+    tick_spacing: [f32; 2],
     /// Built-in effect or script probe.
     probe_id: u8,
     probe_gain: i8,
@@ -85,6 +89,8 @@ impl Default for Tones {
             raw_side: None,
             grip_strength: 0.5,
             grip_ms: 300,
+            pad_strength: [100, 100],
+            tick_spacing: [0.09, 0.09],
             probe_id: 0,
             probe_gain: 0,
             play_on_release: true,
@@ -104,6 +110,10 @@ impl Tones {
         let Ok(s) = conn.get::<Settings>("settings.get", json!({})) else {
             return;
         };
+        let strength = s.trackpad_strength;
+        self.pad_strength = [strength.left, strength.right];
+        let tick = s.tuning.haptic_tick_distance;
+        self.tick_spacing = [tick.left, tick.right];
         let c = s.chime;
         self.desktop = c.desktop_hz;
         self.gamepad = c.gamepad_hz;
@@ -206,10 +216,12 @@ impl Tones {
         }
         self.keys(ui, conn);
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.heading("Chime tuner");
+            ui.heading("Haptic Tuner");
             ui.label(
-                RichText::new("Play tones on the trackpads to pick mode chimes by ear.")
-                    .color(egui::Color32::GRAY),
+                RichText::new(
+                    "Feel the actuators, tune trackpad haptics and pick mode chimes by ear.",
+                )
+                .color(egui::Color32::GRAY),
             );
             ui.add_space(8.0);
             self.actuators(ui, conn);
@@ -420,6 +432,59 @@ impl Tones {
         };
     }
 
+    /// Strength and spacing per trackpad.
+    fn feel(&mut self, ui: &mut Ui, conn: &mut Conn) {
+        ui.add_space(6.0);
+        ui.label(RichText::new("Trackpad feel").strong());
+        egui::Grid::new("pad-feel")
+            .num_columns(4)
+            .spacing([18.0, 8.0])
+            .show(ui, |ui| {
+                for (i, (name, key)) in [("Left trackpad", "left"), ("Right trackpad", "right")]
+                    .into_iter()
+                    .enumerate()
+                {
+                    ui.label(name);
+                    let r = ui.add(
+                        egui::Slider::new(&mut self.pad_strength[i], 0..=200)
+                            .text("strength")
+                            .suffix(" %"),
+                    );
+                    let strength_done = r.drag_stopped() || (r.changed() && !r.dragged());
+                    let r = ui.add(
+                        egui::Slider::new(&mut self.tick_spacing[i], 0.02..=1.0)
+                            .text("tick spacing")
+                            .max_decimals(2),
+                    );
+                    let spacing_done = r.drag_stopped() || (r.changed() && !r.dragged());
+                    let test = ui
+                        .button("▶ Tick")
+                        .on_hover_text("One medium tick at this strength")
+                        .clicked();
+                    ui.end_row();
+                    if strength_done {
+                        let patch = json!({ "trackpad_strength": { key: self.pad_strength[i] } });
+                        self.status = save(conn, patch, "trackpad strength");
+                    }
+                    if spacing_done {
+                        let patch = json!({ "tuning": { "haptic_tick_distance": {
+                            key: (self.tick_spacing[i] * 100.0).round() / 100.0
+                        } } });
+                        self.status = save(conn, patch, "tick spacing");
+                    }
+                    if strength_done || test {
+                        let micros = u32::from(aurelia_input::device::pulse_micros(2))
+                            * u32::from(self.pad_strength[i])
+                            / 100;
+                        let params = json!({ "side": key, "micros": micros.min(65535) });
+                        if let Err(e) = conn.call("haptics.pulse", params) {
+                            self.status = e;
+                        }
+                    }
+                }
+            });
+    }
+
     /// The four LRAs, as cards.
     fn actuators(&mut self, ui: &mut Ui, conn: &mut Conn) {
         ui.label(RichText::new("Actuators").strong());
@@ -444,6 +509,7 @@ impl Tones {
                 self.rumble(conn, 0.0, strength);
             }
         });
+        self.feel(ui, conn);
         ui.horizontal(|ui| {
             ui.label("Grip test");
             ui.add(egui::Slider::new(&mut self.grip_strength, 0.05..=1.0).text("strength"));
@@ -596,4 +662,12 @@ fn grip_card(ui: &mut Ui, name: &str, role: &str) -> bool {
         });
     });
     test
+}
+
+/// Patch settings; status text back.
+fn save(conn: &mut Conn, patch: serde_json::Value, what: &str) -> String {
+    match conn.call("settings.set", patch) {
+        Ok(_) => format!("Saved {what}"),
+        Err(e) => e,
+    }
 }

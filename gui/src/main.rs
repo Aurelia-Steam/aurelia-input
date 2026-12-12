@@ -216,7 +216,7 @@ impl eframe::App for App {
                     (Page::Controls, "Controls"),
                     (Page::Games, "Games"),
                     (Page::Settings, "Settings"),
-                    (Page::Tones, "Chime tuner"),
+                    (Page::Tones, "Haptic Tuner"),
                 ] {
                     let text = RichText::new(label).size(16.0);
                     let button = egui::Button::selectable(self.page == page, text)
@@ -264,7 +264,7 @@ fn start_page() -> Page {
     match name.map(String::as_str) {
         Some("games") => Page::Games,
         Some("settings") => Page::Settings,
-        Some("chime") => Page::Tones,
+        Some("chime" | "haptics") => Page::Tones,
         _ => Page::Controls,
     }
 }

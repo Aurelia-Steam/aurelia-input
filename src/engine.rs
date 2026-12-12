@@ -10,7 +10,7 @@ pub fn input_pressed(pad: &PadState, source: &str, input: &str) -> bool {
 
 pub use emulate::{
     CLICK_HAPTIC_INTENSITY, HAPTIC_TICK_DISTANCE, Haptic, MOUSE_JOYSTICK_SPEED, Output, PAD_PIXELS,
-    PadSide, SCROLL_STEP, STICK_MOUSE_DEADZONE, STICK_PIXELS_PER_SECOND, Tuning,
+    PadSide, SCROLL_STEP, STICK_MOUSE_DEADZONE, STICK_PIXELS_PER_SECOND, TickDistance, Tuning,
 };
 
 use std::collections::HashMap;

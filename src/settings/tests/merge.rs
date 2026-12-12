@@ -48,6 +48,36 @@ fn bad_values_are_refused() {
 #[test]
 fn floats_print_short() {
     let text = serde_json::to_string(&Settings::default()).unwrap();
-    assert!(text.contains("\"haptic_tick_distance\":0.09,"), "{text}");
+    assert!(
+        text.contains("\"haptic_tick_distance\":{\"left\":0.09,\"right\":0.09},"),
+        "{text}"
+    );
     assert!(text.contains("\"stick_mouse_deadzone\":0.07,"), "{text}");
+}
+
+#[test]
+fn trackpad_strength_merges_per_side() {
+    let base = Settings::default();
+    let next = base
+        .merged(&serde_json::json!({ "trackpad_strength": { "left": 50 } }))
+        .unwrap();
+    assert_eq!(next.trackpad_strength.left, 50);
+    assert_eq!(next.trackpad_strength.right, 100);
+    let err = base
+        .merged(&serde_json::json!({ "trackpad_strength": { "right": 250 } }))
+        .unwrap_err();
+    assert!(err.contains("trackpad_strength"), "{err}");
+}
+
+#[test]
+fn tick_distance_reads_old_number() {
+    let old: Settings =
+        serde_json::from_value(json!({ "tuning": { "haptic_tick_distance": 0.2 } })).unwrap();
+    assert_eq!(old.tuning.haptic_tick_distance.left, 0.2);
+    assert_eq!(old.tuning.haptic_tick_distance.right, 0.2);
+    let next = old
+        .merged(&json!({ "tuning": { "haptic_tick_distance": { "right": 0.05 } } }))
+        .unwrap();
+    assert_eq!(next.tuning.haptic_tick_distance.left, 0.2);
+    assert_eq!(next.tuning.haptic_tick_distance.right, 0.05);
 }

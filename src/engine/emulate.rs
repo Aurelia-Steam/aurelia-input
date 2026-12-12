@@ -26,6 +26,53 @@ const DEFAULT_HAPTIC_INTENSITY: u8 = 2;
 /// Click level, above Steam's 0–3.
 pub const CLICK_HAPTIC_INTENSITY: u8 = 4;
 
+/// Tick spacing per trackpad.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct TickDistance {
+    #[serde(serialize_with = "crate::settings::short_f32")]
+    pub left: f32,
+    #[serde(serialize_with = "crate::settings::short_f32")]
+    pub right: f32,
+}
+
+impl TickDistance {
+    pub fn both(distance: f32) -> Self {
+        Self {
+            left: distance,
+            right: distance,
+        }
+    }
+
+    pub fn side(&self, side: PadSide) -> f32 {
+        match side {
+            PadSide::Left => self.left,
+            PadSide::Right => self.right,
+        }
+    }
+}
+
+/// Old files hold one number.
+impl<'de> serde::Deserialize<'de> for TickDistance {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Either {
+            One(f32),
+            Two {
+                left: Option<f32>,
+                right: Option<f32>,
+            },
+        }
+        Ok(match Either::deserialize(d)? {
+            Either::One(v) => Self::both(v),
+            Either::Two { left, right } => Self {
+                left: left.unwrap_or(HAPTIC_TICK_DISTANCE),
+                right: right.unwrap_or(HAPTIC_TICK_DISTANCE),
+            },
+        })
+    }
+}
+
 /// Feel knobs, backed by settings.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -34,8 +81,7 @@ pub struct Tuning {
     #[serde(serialize_with = "crate::settings::short_f32")]
     pub stick_mouse_deadzone: f32,
     /// Trackpad travel per haptic tick.
-    #[serde(serialize_with = "crate::settings::short_f32")]
-    pub haptic_tick_distance: f32,
+    pub haptic_tick_distance: TickDistance,
     /// Scrollwheel step, degrees.
     #[serde(serialize_with = "crate::settings::short_f32")]
     pub scroll_step_degrees: f32,
@@ -54,7 +100,7 @@ impl Default for Tuning {
     fn default() -> Self {
         Self {
             stick_mouse_deadzone: STICK_MOUSE_DEADZONE,
-            haptic_tick_distance: HAPTIC_TICK_DISTANCE,
+            haptic_tick_distance: TickDistance::both(HAPTIC_TICK_DISTANCE),
             scroll_step_degrees: SCROLL_STEP.to_degrees(),
             stick_pixels_per_second: STICK_PIXELS_PER_SECOND,
             pad_pixels: PAD_PIXELS,
@@ -73,7 +119,9 @@ impl Tuning {
             }
         };
         want("stick_mouse_deadzone", self.stick_mouse_deadzone, 0.0, 0.9);
-        want("haptic_tick_distance", self.haptic_tick_distance, 0.01, 2.0);
+        let tick = self.haptic_tick_distance;
+        want("haptic_tick_distance.left", tick.left, 0.01, 2.0);
+        want("haptic_tick_distance.right", tick.right, 0.01, 2.0);
         want("scroll_step_degrees", self.scroll_step_degrees, 1.0, 180.0);
         want(
             "stick_pixels_per_second",
@@ -284,7 +332,7 @@ fn travel_tick(
     let slot = &mut carry.travel[side as usize];
     *slot += distance;
     let intensity = haptic_intensity(group);
-    let tick = frame.tuning.haptic_tick_distance;
+    let tick = frame.tuning.haptic_tick_distance.side(side);
     if *slot >= tick {
         *slot %= tick;
         if intensity > 0 {

@@ -228,7 +228,7 @@ A session object looks like `{game, layout, pid, started, detected}`, where `lay
 }
 ```
 
-`gamepad_layout` is optional (no value means `passthrough`). `led_brightness` (0–100, optional) sets the Steam button LED on every controller as it connects; leave it out to keep the controller's own setting. Ranges are checked: for example `stick_mouse_deadzone` must be 0–0.9, `mode_hold_seconds` 0.1–10 and `popup.ms` 500–60000. Hand edits to `settings.json` take effect within a second. `mouse_joystick_speed` (0.1–100) is the swipe speed, in trackpad units per second (the pad spans −1 to 1), that gives full stick deflection in the `mouse_joystick` and trackpad `joystick_camera` modes.
+`gamepad_layout` is optional (no value means `passthrough`). `trackpad_strength` (`{left, right}`, percent 0–200, default 100) scales every trackpad haptic on that side: movement ticks and the click pulse. `led_brightness` (0–100, optional) sets the Steam button LED on every controller as it connects; leave it out to keep the controller's own setting. Ranges are checked: for example `stick_mouse_deadzone` must be 0–0.9, `mode_hold_seconds` 0.1–10 and `popup.ms` 500–60000. Hand edits to `settings.json` take effect within a second. `mouse_joystick_speed` (0.1–100) is the swipe speed, in trackpad units per second (the pad spans −1 to 1), that gives full stick deflection in the `mouse_joystick` and trackpad `joystick_camera` modes.
 
 ### Schema
 

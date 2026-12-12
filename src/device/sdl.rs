@@ -72,6 +72,8 @@ pub struct Controllers {
     open: Vec<Open>,
     chime: Chime,
     click_micros: u16,
+    /// Trackpad haptic scale, left/right percent.
+    pad_strength: [u16; 2],
 }
 
 /// SDL's last error message.
@@ -111,6 +113,7 @@ impl Controllers {
             open: Vec::new(),
             chime: Chime::default(),
             click_micros: CLICK_PULSE_MICROS,
+            pad_strength: [100, 100],
         })
     }
 
@@ -217,12 +220,19 @@ impl Controllers {
         self.click_micros = micros;
     }
 
+    /// Per-side trackpad strength, percent.
+    pub fn set_pad_strength(&mut self, left: u16, right: u16) {
+        self.pad_strength = [left, right];
+    }
+
     /// Trackpad haptic tick, Steam intensity.
     pub fn haptic(&self, id: u32, haptic: Haptic) -> bool {
         let on = match haptic.intensity {
             level if level >= crate::engine::CLICK_HAPTIC_INTENSITY => self.click_micros,
             level => pulse_micros(level),
         };
+        let percent = u32::from(self.pad_strength[haptic.side as usize]);
+        let on = (u32::from(on) * percent / 100).min(u32::from(u16::MAX)) as u16;
         on != 0 && self.pulse(id, haptic.side, on, 0, 1)
     }
 

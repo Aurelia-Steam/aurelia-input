@@ -11,6 +11,23 @@ pub const POPUP_MS: u32 = 4000;
 /// Built-in desktop layout id.
 pub const DESKTOP_LAYOUT: &str = "desktop";
 
+/// Trackpad haptic strength, percent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PadStrength {
+    pub left: u16,
+    pub right: u16,
+}
+
+impl Default for PadStrength {
+    fn default() -> Self {
+        Self {
+            left: 100,
+            right: 100,
+        }
+    }
+}
+
 /// Mode popup on screen.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -36,6 +53,8 @@ pub struct Settings {
     pub chime: Chime,
     /// Trackpad click pulse length.
     pub click_pulse_micros: u16,
+    /// Scales trackpad ticks and clicks.
+    pub trackpad_strength: PadStrength,
     /// Hold ≡ this long to switch.
     #[serde(serialize_with = "short_f32")]
     pub mode_hold_seconds: f32,
@@ -58,6 +77,7 @@ impl Default for Settings {
             tuning: Tuning::default(),
             chime: Chime::default(),
             click_pulse_micros: CLICK_PULSE_MICROS,
+            trackpad_strength: PadStrength::default(),
             mode_hold_seconds: HOLD_SECONDS,
             popup: Popup::default(),
             start_mode: Mode::Gamepad,
@@ -77,6 +97,10 @@ impl Settings {
         }
         if !(500..=60000).contains(&self.popup.ms) {
             out.push("popup.ms must be 500..60000".into());
+        }
+        let PadStrength { left, right } = self.trackpad_strength;
+        if left > 200 || right > 200 {
+            out.push("trackpad_strength must be 0..200".into());
         }
         if self.led_brightness.is_some_and(|b| b > 100) {
             out.push("led_brightness must be 0..100".into());

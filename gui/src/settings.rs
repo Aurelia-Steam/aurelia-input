@@ -75,8 +75,15 @@ impl SettingsPage {
                     );
                     apply |= slider(
                         ui,
-                        "Haptic tick spacing",
-                        &mut t.haptic_tick_distance,
+                        "Tick spacing, left trackpad",
+                        &mut t.haptic_tick_distance.left,
+                        0.02..=1.0,
+                        "",
+                    );
+                    apply |= slider(
+                        ui,
+                        "Tick spacing, right trackpad",
+                        &mut t.haptic_tick_distance.right,
                         0.02..=1.0,
                         "",
                     );
