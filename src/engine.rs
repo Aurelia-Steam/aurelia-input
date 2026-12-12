@@ -4,8 +4,8 @@ mod emulate;
 mod source;
 
 pub use emulate::{
-    HAPTIC_TICK_DISTANCE, Haptic, Output, PAD_PIXELS, PadSide, STICK_MOUSE_DEADZONE,
-    STICK_PIXELS_PER_SECOND,
+    CLICK_HAPTIC_INTENSITY, HAPTIC_TICK_DISTANCE, Haptic, Output, PAD_PIXELS, PadSide,
+    STICK_MOUSE_DEADZONE, STICK_PIXELS_PER_SECOND,
 };
 
 use std::collections::HashMap;

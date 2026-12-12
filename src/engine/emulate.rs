@@ -15,6 +15,8 @@ pub const STICK_MOUSE_DEADZONE: f32 = 0.01;
 pub const HAPTIC_TICK_DISTANCE: f32 = 0.18;
 /// Steam default: medium.
 const DEFAULT_HAPTIC_INTENSITY: u8 = 2;
+/// Trackpad click feedback, always high.
+pub const CLICK_HAPTIC_INTENSITY: u8 = 3;
 
 /// Which trackpad actuator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,6 +168,22 @@ fn haptic_intensity(group: &Group) -> u8 {
         .unwrap_or(DEFAULT_HAPTIC_INTENSITY)
 }
 
+/// Tick when a trackpad clicks down.
+fn click_haptic(out: &mut Output, frame: &Frame<'_>, source: &str, group: &Group) {
+    let (side, button) = match source {
+        "left_trackpad" => (PadSide::Left, Button::LeftPadClick),
+        "right_trackpad" => (PadSide::Right, Button::RightPadClick),
+        _ => return,
+    };
+    let edge = frame.pad.pressed(button) && !frame.prev.pressed(button);
+    if edge && haptic_intensity(group) > 0 {
+        out.haptics.push(Haptic {
+            side,
+            intensity: CLICK_HAPTIC_INTENSITY,
+        });
+    }
+}
+
 /// Drop tiny deflection, rescale rest.
 fn stick_deadzone((x, y): (f32, f32)) -> (f32, f32) {
     let magnitude = x.hypot(y);
@@ -186,6 +204,7 @@ pub(crate) fn apply(
     group: &Group,
 ) {
     let pad = frame.pad;
+    click_haptic(out, frame, source_name, group);
     for input in &group.inputs {
         if !source::pressed(pad, source_name, &input.name) {
             continue;

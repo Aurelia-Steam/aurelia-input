@@ -116,3 +116,17 @@ fn lifting_finger_resets_haptic_travel() {
     e.update(&touching(step, 0.0));
     assert!(e.output().haptics.is_empty());
 }
+
+#[test]
+fn trackpad_click_ticks_high_once() {
+    let mut e = desktop();
+    let click = Haptic {
+        side: PadSide::Right,
+        intensity: CLICK_HAPTIC_INTENSITY,
+    };
+    let pressed = touching(0.0, 0.0).with(Button::RightPadClick);
+    e.update(&pressed);
+    assert_eq!(e.output().haptics, [click]);
+    e.update(&pressed);
+    assert!(e.output().haptics.is_empty());
+}
