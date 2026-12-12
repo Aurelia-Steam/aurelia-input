@@ -173,6 +173,27 @@ impl SettingsPage {
                             }
                         });
                     ui.end_row();
+                    ui.label("Input backend");
+                    ui.horizontal(|ui| {
+                        use aurelia_input::settings::InputBackend;
+                        apply |= ui
+                            .selectable_value(&mut s.input_backend, InputBackend::Sdl, "SDL")
+                            .on_hover_text("Default: full haptics and touch sensors")
+                            .clicked();
+                        apply |= ui
+                            .selectable_value(&mut s.input_backend, InputBackend::Evdev, "evdev")
+                            .on_hover_text(
+                                "Reads hid-steam, leaves the controller to other apps; \
+                                 no trackpad haptics, needs lizard_mode=N",
+                            )
+                            .clicked();
+                        ui.label(
+                            RichText::new("applies after a daemon restart")
+                                .small()
+                                .color(egui::Color32::GRAY),
+                        );
+                    });
+                    ui.end_row();
                     ui.label("Steam button light");
                     ui.horizontal(|ui| {
                         let mut set = s.led_brightness.is_some();
