@@ -344,6 +344,59 @@ const WHEEL: &[Named] = &[
     named("SCROLL_DOWN", "Scroll down"),
 ];
 
+/// Same press, dpad and face names.
+const DIRECTION_ALIASES: [(&str, &str); 4] = [
+    ("dpad_north", "button_y"),
+    ("dpad_east", "button_b"),
+    ("dpad_south", "button_a"),
+    ("dpad_west", "button_x"),
+];
+
+/// Other name for the same press.
+pub fn input_alias(source: &str, input: &str) -> Option<&'static str> {
+    if source.ends_with("_trigger") {
+        return match input {
+            "click" => Some("edge"),
+            "edge" => Some("click"),
+            _ => None,
+        };
+    }
+    DIRECTION_ALIASES
+        .iter()
+        .find_map(|&(dpad, face)| match input {
+            i if i == dpad => Some(face),
+            i if i == face => Some(dpad),
+            _ => None,
+        })
+}
+
+/// Name input events use.
+pub fn preferred_input(source: &str, input: &str) -> bool {
+    if input_alias(source, input).is_none() {
+        return true;
+    }
+    match source {
+        "button_diamond" => input.starts_with("button_"),
+        s if s.ends_with("_trigger") => input == "click",
+        _ => input.starts_with("dpad_"),
+    }
+}
+
+/// Every pressable pair, preferred names.
+pub fn input_probes() -> Vec<(&'static str, &'static str)> {
+    let mut out = std::collections::BTreeSet::new();
+    for source in SOURCES {
+        for mode in source.modes.iter().filter_map(|m| mode(m)) {
+            for input in mode.inputs.iter().chain(source.extra_inputs) {
+                if preferred_input(source.id, input.id) {
+                    out.insert((source.id, input.id));
+                }
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
 /// The full schema.
 pub fn schema() -> Schema {
     Schema {

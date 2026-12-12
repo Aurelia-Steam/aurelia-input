@@ -86,3 +86,28 @@ fn schema_serializes() {
     assert!(json["outputs"]["key"].as_array().unwrap().len() > 100);
     assert_eq!(json["triggers"][0]["id"], "press");
 }
+
+#[test]
+fn probes_name_each_press_once() {
+    let probes = input_probes();
+    for &(source, input) in &probes {
+        if let Some(alias) = input_alias(source, input) {
+            assert!(
+                !probes.contains(&(source, alias)),
+                "{source}: {input} and {alias}"
+            );
+        }
+    }
+    assert!(probes.contains(&("button_diamond", "button_a")));
+    assert!(probes.contains(&("joystick", "dpad_west")));
+    assert!(probes.contains(&("switch", "button_escape")));
+    assert!(probes.contains(&("left_trigger", "click")));
+}
+
+#[test]
+fn aliases_pair_both_ways() {
+    assert_eq!(input_alias("dpad", "dpad_north"), Some("button_y"));
+    assert_eq!(input_alias("joystick", "button_y"), Some("dpad_north"));
+    assert_eq!(input_alias("joystick", "click"), None);
+    assert_eq!(input_alias("right_trigger", "edge"), Some("click"));
+}

@@ -139,7 +139,13 @@ To let the user press the button they want to remap:
 1. Call `subscribe` with the `input` topic. You'll get an `input` event on every press and release, named in layout terms (`source`, `input`), so the result can go straight into a layout.
 2. While the editor is open, call `input.capture` with `{"enabled": true}`. The virtual devices then stay neutral, so the presses don't also click around the desktop or reach a game. Capture ends when the client disconnects or sends `{"enabled": false}`.
 
-Stick and trackpad directions arrive as `dpad_*` inputs once the deflection passes 0.5 (trackpads also need a click, as in Steam). Triggers arrive as `click`/`edge` when fully pulled.
+Each press arrives once, under one name, with the name it has in the source's other mode in `alias`:
+
+- Face buttons arrive as `button_a`…`button_y`, with the D-pad name as alias (`button_y` ↔ `dpad_north`).
+- D-pad, stick and trackpad directions arrive as `dpad_*`, with the face name as alias. Sticks count once the deflection passes 0.5; trackpads also need a click, as in Steam.
+- Triggers arrive as `click` when fully pulled, alias `edge`.
+
+Use whichever name the source's current mode has in the layout.
 
 For a live controller picture, subscribe to `state` instead. It sends the full pad state at up to 30 Hz.
 
@@ -227,7 +233,7 @@ Subscribed events arrive as `{"jsonrpc":"2.0","method":"event","params":{"topic"
 | `session` | `{session}`; `null` plus a `reason` when it ends (`stopped`, `process exited`) |
 | `layouts` | `{id, change: "saved" \| "deleted"}` |
 | `settings` | `{settings}` |
-| `input` | `{controller, source, input, pressed}` |
+| `input` | `{controller, source, input, alias, pressed}`; `alias` is `null` or the same press's name in another mode |
 | `state` | `{controller, pad: {buttons, left_stick, right_stick, left_trigger, right_trigger, left_pad, right_pad, motion}}` |
 
 ## Errors

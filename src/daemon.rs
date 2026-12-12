@@ -99,19 +99,6 @@ struct Devices {
     desktop: VirtualDesktop,
 }
 
-/// Every source and input pair.
-fn input_probes() -> Vec<(&'static str, &'static str)> {
-    let mut out = BTreeSet::new();
-    for source in schema::SOURCES {
-        for mode in source.modes.iter().filter_map(|m| schema::mode(m)) {
-            for input in mode.inputs.iter().chain(source.extra_inputs) {
-                out.insert((source.id, input.id));
-            }
-        }
-    }
-    out.into_iter().collect()
-}
-
 fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -195,7 +182,7 @@ pub fn run(options: Options) -> Result<(), String> {
         slots: HashMap::new(),
         session: None,
         conns: HashMap::new(),
-        probes: input_probes(),
+        probes: schema::input_probes(),
         #[cfg(feature = "tray")]
         tray: None,
         quit: false,
@@ -405,6 +392,7 @@ impl Daemon {
                         "controller": id,
                         "source": source,
                         "input": input,
+                        "alias": schema::input_alias(source, input),
                         "pressed": pressed,
                     }),
                 ));
