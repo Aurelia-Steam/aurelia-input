@@ -55,8 +55,8 @@ pub fn touch_from_sdl(down: bool, x: f32, y: f32) -> Touch {
 /// Triton haptic pulse output report.
 pub const HAPTIC_PULSE_REPORT: u8 = 0x81;
 
-/// Click pulse; 65535 felt too strong.
-pub const CLICK_PULSE_MICROS: u16 = 32000;
+/// Click pulse, tuned on hardware.
+pub const CLICK_PULSE_MICROS: u16 = 50000;
 
 /// Pulse length per Steam intensity.
 pub fn pulse_micros(intensity: u8) -> u16 {
