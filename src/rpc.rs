@@ -129,9 +129,17 @@ pub fn event(topic: &str, mut params: Value) -> String {
 }
 
 /// $AURELIA_INPUT_SOCKET, else XDG runtime.
+///
+/// Windows: %LOCALAPPDATA%, per user.
 pub fn socket_path() -> PathBuf {
     if let Some(path) = std::env::var_os(SOCKET_ENV) {
         return path.into();
+    }
+    #[cfg(windows)]
+    if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(dir)
+            .join("aurelia-input")
+            .join("aurelia-input.sock");
     }
     match std::env::var_os("XDG_RUNTIME_DIR") {
         Some(dir) => PathBuf::from(dir).join("aurelia-input.sock"),

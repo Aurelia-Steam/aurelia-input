@@ -2,8 +2,6 @@
 
 use std::cell::{Cell, OnceCell};
 use std::ffi::{CStr, c_char};
-use std::fs::{File, OpenOptions};
-use std::io::Write;
 use std::time::{Duration, Instant};
 
 use sdl3_sys::error::SDL_GetError;
@@ -39,8 +37,8 @@ struct Open {
     handle: *mut SDL_Gamepad,
     /// SDL rejected raw pulses once.
     no_pulse: Cell<bool>,
-    /// hid-steam node for pulse fallback.
-    hidraw: OnceCell<Option<File>>,
+    /// Raw HID beside SDL, for pulses.
+    hidraw: OnceCell<Option<RawHid>>,
     /// Pulse playing per side: end, length.
     playing: [Cell<Option<(Instant, u16)>>; 2],
     /// Report due later: when, bytes.
@@ -96,6 +94,24 @@ impl Controllers {
             SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, c"1".as_ptr());
             // Leave Ctrl+C to the host.
             SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, c"1".as_ptr());
+            #[cfg(windows)]
+            {
+                use sdl3_sys::hints::{
+                    SDL_HINT_JOYSTICK_DIRECTINPUT, SDL_HINT_JOYSTICK_GAMEINPUT,
+                    SDL_HINT_JOYSTICK_RAWINPUT, SDL_HINT_JOYSTICK_WGI, SDL_HINT_XINPUT_ENABLED,
+                };
+                // HIDAPI only: our ViGEm pads
+                // are XInput and must not loop.
+                for hint in [
+                    SDL_HINT_XINPUT_ENABLED,
+                    SDL_HINT_JOYSTICK_RAWINPUT,
+                    SDL_HINT_JOYSTICK_WGI,
+                    SDL_HINT_JOYSTICK_DIRECTINPUT,
+                    SDL_HINT_JOYSTICK_GAMEINPUT,
+                ] {
+                    SDL_SetHint(hint, c"0".as_ptr());
+                }
+            }
             if !SDL_Init(SDL_INIT_GAMEPAD) {
                 return Err(sdl_error());
             }
@@ -380,37 +396,91 @@ impl Open {
         sent || self.hidraw_feature(report)
     }
 
-    /// HIDIOCSFEATURE on the hidraw node.
+    /// Feature report on the raw node.
     fn hidraw_feature(&self, report: &[u8]) -> bool {
-        use std::os::fd::AsRawFd;
-        let file = self.hidraw.get_or_init(|| {
-            let path = &self.info.path;
-            if !path.starts_with("/dev/hidraw") {
-                return None;
-            }
-            OpenOptions::new().write(true).open(path).ok()
-        });
-        let Some(file) = file.as_ref() else {
-            return false;
-        };
-        // _IOC(READ|WRITE, 'H', 6, len).
-        let request = (3u64 << 30) | ((report.len() as u64) << 16) | (u64::from(b'H') << 8) | 6;
-        // SAFETY: fd open; buffer is report.len().
-        let rc = unsafe { libc::ioctl(file.as_raw_fd(), request as _, report.as_ptr()) };
-        rc >= 0
+        self.raw().is_some_and(|raw| raw.feature(report))
+    }
+
+    /// Output report on the raw node.
+    fn hidraw_write(&self, report: &[u8]) -> bool {
+        self.raw().is_some_and(|raw| raw.write(report))
+    }
+
+    fn raw(&self) -> Option<&RawHid> {
+        self.hidraw
+            .get_or_init(|| RawHid::open(&self.info.path))
+            .as_ref()
+    }
+}
+
+/// hid-steam's hidraw node.
+#[cfg(target_os = "linux")]
+struct RawHid(std::fs::File);
+
+#[cfg(target_os = "linux")]
+impl RawHid {
+    fn open(path: &str) -> Option<Self> {
+        if !path.starts_with("/dev/hidraw") {
+            return None;
+        }
+        let file = std::fs::OpenOptions::new().write(true).open(path).ok()?;
+        Some(Self(file))
     }
 
     /// Write a report through hid-steam.
-    fn hidraw_write(&self, report: &[u8]) -> bool {
-        let file = self.hidraw.get_or_init(|| {
-            let path = &self.info.path;
-            if !path.starts_with("/dev/hidraw") {
-                return None;
-            }
-            OpenOptions::new().write(true).open(path).ok()
-        });
-        file.as_ref()
-            .is_some_and(|mut f| f.write_all(report).is_ok())
+    fn write(&self, report: &[u8]) -> bool {
+        use std::io::Write;
+        (&self.0).write_all(report).is_ok()
+    }
+
+    /// HIDIOCSFEATURE on the hidraw node.
+    fn feature(&self, report: &[u8]) -> bool {
+        use std::os::fd::AsRawFd;
+        // _IOC(READ|WRITE, 'H', 6, len).
+        let request = (3u64 << 30) | ((report.len() as u64) << 16) | (u64::from(b'H') << 8) | 6;
+        // SAFETY: fd open; buffer is report.len().
+        let rc = unsafe { libc::ioctl(self.0.as_raw_fd(), request as _, report.as_ptr()) };
+        rc >= 0
+    }
+}
+
+/// SDL's own HID handle, same path.
+///
+/// Windows shares HID handles, so
+/// this opens beside SDL's driver.
+#[cfg(not(target_os = "linux"))]
+struct RawHid(*mut sdl3_sys::hidapi::SDL_hid_device);
+
+#[cfg(not(target_os = "linux"))]
+impl RawHid {
+    fn open(path: &str) -> Option<Self> {
+        let path = std::ffi::CString::new(path).ok()?;
+        if path.is_empty() {
+            return None;
+        }
+        // SAFETY: NUL-terminated path.
+        let dev = unsafe { sdl3_sys::hidapi::SDL_hid_open_path(path.as_ptr()) };
+        (!dev.is_null()).then_some(Self(dev))
+    }
+
+    fn write(&self, report: &[u8]) -> bool {
+        // SAFETY: device open; buffer outlives call.
+        unsafe { sdl3_sys::hidapi::SDL_hid_write(self.0, report.as_ptr(), report.len()) > 0 }
+    }
+
+    fn feature(&self, report: &[u8]) -> bool {
+        // SAFETY: device open; buffer outlives call.
+        unsafe {
+            sdl3_sys::hidapi::SDL_hid_send_feature_report(self.0, report.as_ptr(), report.len()) > 0
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+impl Drop for RawHid {
+    fn drop(&mut self) {
+        // SAFETY: opened by SDL_hid_open_path.
+        unsafe { sdl3_sys::hidapi::SDL_hid_close(self.0) };
     }
 }
 
@@ -482,6 +552,8 @@ impl Drop for Controllers {
             for o in &self.open {
                 SDL_CloseGamepad(o.handle);
             }
+            // Raw HID handles before SDL goes.
+            self.open.clear();
             SDL_Quit();
         }
     }

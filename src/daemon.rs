@@ -1,8 +1,9 @@
 //! Background service launchers talk to.
 //!
 //! Owns controllers, virtual devices, layouts.
-//! API: JSON-RPC over a Unix socket.
+//! API: JSON-RPC over a local socket.
 
+#[cfg(target_os = "linux")]
 mod hold;
 mod pads;
 mod server;

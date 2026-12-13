@@ -18,3 +18,5 @@ serde_json = "1"
 # GUI can run the daemon.
 [target.'cfg(target_os = "linux")'.dependencies]
 aurelia-input = { path = "..", features = ["daemon", "tray"] }
+[target.'cfg(windows)'.dependencies]
+aurelia-input = { path = "..", features = ["daemon"] }

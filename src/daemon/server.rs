@@ -1,13 +1,12 @@
-//! Unix socket, two threads per client.
+//! Local socket, two threads per client.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
+use crate::net::{UnixListener, UnixStream, socket_exists};
 use crate::rpc::{self, Request};
 
 pub(super) type ConnId = u64;
@@ -30,7 +29,7 @@ impl Drop for SocketFile {
 
 /// Bind; refuse if a daemon answers.
 pub(super) fn listen(path: &Path) -> Result<(SocketFile, Receiver<Incoming>), String> {
-    if path.exists() {
+    if socket_exists(path) {
         if UnixStream::connect(path).is_ok() {
             return Err(format!("already running on {}", path.display()));
         }
@@ -41,7 +40,11 @@ pub(super) fn listen(path: &Path) -> Result<(SocketFile, Receiver<Incoming>), St
     }
     let listener = UnixListener::bind(path).map_err(|e| format!("bind {}: {e}", path.display()))?;
     // Only this user may connect.
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    }
     let (tx, rx) = mpsc::channel();
     thread::Builder::new()
         .name("rpc-accept".into())

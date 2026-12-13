@@ -2,11 +2,11 @@
 
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 
 use serde_json::{Value, json};
 
+use crate::net::UnixStream;
 use crate::rpc::{RpcError, code, socket_path};
 
 /// One socket connection.

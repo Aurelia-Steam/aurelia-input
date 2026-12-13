@@ -19,6 +19,7 @@ Usage:
   aurelia-input --version | --help
 
 API: JSON-RPC 2.0 over $XDG_RUNTIME_DIR/aurelia-input.sock
+     (Windows: %LOCALAPPDATA%\\aurelia-input\\aurelia-input.sock)
 Docs: aurelia-input/docs/api.md";
 
 fn main() -> ExitCode {

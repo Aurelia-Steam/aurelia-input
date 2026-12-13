@@ -50,6 +50,13 @@ const HEAD: usize = 8192;
 const CONFIGS_APP: &str = "241100";
 
 /// Steam install roots that exist.
+#[cfg(windows)]
+pub fn roots() -> Vec<PathBuf> {
+    crate::platform::steam_dirs()
+}
+
+/// Steam install roots that exist.
+#[cfg(not(windows))]
 pub fn roots() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME") else {
         return Vec::new();
@@ -67,7 +74,11 @@ pub fn roots() -> Vec<PathBuf> {
 
 /// Inside a Steam root?
 pub fn is_steam_file(path: &Path) -> bool {
-    let Ok(path) = path.canonicalize() else {
+    #[cfg(windows)]
+    let path = crate::platform::canonical(path);
+    #[cfg(not(windows))]
+    let path = path.canonicalize().ok();
+    let Some(path) = path else {
         return false;
     };
     roots().iter().any(|r| path.starts_with(r))

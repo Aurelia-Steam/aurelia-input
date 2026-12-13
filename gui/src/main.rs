@@ -1,5 +1,8 @@
 //! aurelia-input-gui: controller mapping.
 
+// Release builds: no console window.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod conn;
 mod controls;
 mod games;
@@ -276,7 +279,7 @@ fn start_page() -> Page {
 }
 
 fn main() -> eframe::Result {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if std::env::args().any(|a| a == conn::DAEMON_FLAG) {
         conn::run_daemon();
     }

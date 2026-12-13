@@ -200,9 +200,99 @@ pub fn distinct(mut processes: Vec<ProcessInfo>) -> Vec<ProcessInfo> {
     processes
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn list() -> Vec<ProcessInfo> {
     Vec::new()
+}
+
+/// Every process we may open.
+///
+/// Windows hides other environments;
+/// Steam apps come from appmanifests.
+#[cfg(windows)]
+pub fn list() -> Vec<ProcessInfo> {
+    let mut apps = std::collections::HashMap::new();
+    crate::platform::processes()
+        .into_iter()
+        .map(|(pid, name, path)| {
+            let steam_app = steam_app_of(&path, &mut apps);
+            let installed = steam_install(&path).is_some();
+            let mut info = ProcessInfo {
+                pid,
+                game: game_id(&name),
+                // Every app is an .exe here.
+                likely_game: installed || likely_game(&name, &path) && in_game_dir(&path),
+                steam_app,
+                name,
+                command: path,
+            };
+            if let Some(app) = steam_app {
+                info.game = format!("{STEAM_PREFIX}{app}");
+            }
+            info
+        })
+        .collect()
+}
+
+/// Folders games install to.
+pub fn in_game_dir(path: &str) -> bool {
+    let lower = path.to_lowercase().replace('\\', "/");
+    [
+        "/games/",
+        "/heroic/",
+        "/epic games/",
+        "/gog galaxy/",
+        "/steamapps/common/",
+    ]
+    .iter()
+    .any(|d| lower.contains(d))
+}
+
+/// Steam library and install folder.
+pub fn steam_install(path: &str) -> Option<(String, String)> {
+    let unified = path.replace('\\', "/");
+    let lower = unified.to_lowercase();
+    let at = lower.find("/steamapps/common/")?;
+    let library = unified[..at + "/steamapps".len()].to_string();
+    let rest = &unified[at + "/steamapps/common/".len()..];
+    let dir = rest.split('/').next().filter(|d| !d.is_empty())?;
+    Some((library, dir.to_string()))
+}
+
+/// App id whose installdir holds path.
+#[cfg(windows)]
+fn steam_app_of(
+    path: &str,
+    cache: &mut std::collections::HashMap<String, Vec<(String, u32)>>,
+) -> Option<u32> {
+    let (library, dir) = steam_install(path)?;
+    let apps = cache
+        .entry(library.to_lowercase())
+        .or_insert_with(|| manifests(std::path::Path::new(&library)));
+    apps.iter()
+        .find(|(d, _)| d.eq_ignore_ascii_case(&dir))
+        .map(|&(_, app)| app)
+}
+
+/// installdir and appid per manifest.
+#[cfg(windows)]
+fn manifests(steamapps: &std::path::Path) -> Vec<(String, u32)> {
+    let Ok(entries) = std::fs::read_dir(steamapps) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            name.starts_with("appmanifest_") && name.ends_with(".acf")
+        })
+        .filter_map(|e| {
+            let text = std::fs::read_to_string(e.path()).ok()?;
+            let (_, root) = crate::kv::parse_root(&text).ok()?;
+            let app = root.str("appid")?.parse().ok()?;
+            Some((root.str("installdir")?.to_string(), app))
+        })
+        .collect()
 }
 
 /// Running pid for a game id.

@@ -5,11 +5,11 @@ pub const BUILD: &str = env!("AURELIA_INPUT_BUILD");
 
 pub mod appinfo;
 pub mod binding;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub mod client;
 pub mod config;
 pub mod configset;
-#[cfg(all(feature = "daemon", target_os = "linux"))]
+#[cfg(all(feature = "daemon", any(target_os = "linux", windows)))]
 pub mod daemon;
 pub mod device;
 pub mod engine;
@@ -19,8 +19,12 @@ pub mod kv;
 pub mod layout;
 pub mod manifest;
 pub mod mode;
+#[cfg(any(unix, windows))]
+mod net;
 pub mod output;
 pub mod pad;
+#[cfg(windows)]
+mod platform;
 pub mod process;
 pub mod rpc;
 pub mod schema;

@@ -19,6 +19,8 @@ The transport is JSON-RPC 2.0 over a Unix stream socket, one JSON message per li
 |---|---|
 | Socket | `$XDG_RUNTIME_DIR/aurelia-input.sock` (override: `$AURELIA_INPUT_SOCKET`) |
 | Config store | `$XDG_CONFIG_HOME/aurelia-input/` (override: `$AURELIA_INPUT_HOME`) |
+| Socket, Windows | `%LOCALAPPDATA%\aurelia-input\aurelia-input.sock`, an AF_UNIX socket (Windows 10 1803+) |
+| Config store, Windows | `%APPDATA%\aurelia-input\` |
 
 The socket is only accessible to the user who runs the daemon.
 
@@ -345,4 +347,5 @@ input.onEvent(e => {
 - Only `press` bindings run. The other triggers are stored and reported as warnings.
 - No gyro, flick stick, mode shifts or chords yet.
 - All controllers share one virtual pad and one virtual desktop device.
-- Linux only: SDL3 for input, uinput for output.
+- Linux: SDL3 or hid-steam for input, uinput for output. Windows: SDL3 (HIDAPI) for input, ViGEmBus and SendInput for output.
+- On Windows, `steam:` games are recognized by their `steamapps\common` folder, not their environment.

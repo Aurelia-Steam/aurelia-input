@@ -2,7 +2,9 @@
 //!
 //! Offered as presets to import.
 
-use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
+use std::path::Path;
+use std::path::PathBuf;
 
 use serde::Serialize;
 
@@ -69,6 +71,17 @@ pub fn describe(file: &str) -> Option<(String, String, String)> {
 }
 
 /// Steam's template folders that exist.
+#[cfg(windows)]
+pub fn dirs() -> Vec<PathBuf> {
+    crate::platform::steam_dirs()
+        .into_iter()
+        .map(|d| d.join("controller_base").join("templates"))
+        .filter(|d| d.is_dir())
+        .collect()
+}
+
+/// Steam's template folders that exist.
+#[cfg(not(windows))]
 pub fn dirs() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME") else {
         return Vec::new();

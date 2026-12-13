@@ -119,9 +119,10 @@ impl Conn {
 
 /// Daemon binary: beside us, else PATH.
 pub fn daemon_binary() -> PathBuf {
+    let name = format!("aurelia-input{}", std::env::consts::EXE_SUFFIX);
     std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.parent().map(|d| d.join("aurelia-input")))
+        .and_then(|exe| exe.parent().map(|d| d.join(&name)))
         .filter(|p| p.exists())
         .unwrap_or_else(|| PathBuf::from("aurelia-input"))
 }
@@ -138,6 +139,14 @@ pub fn start_daemon() -> Result<(), String> {
         // Survive Ctrl-C on cargo run.
         command.process_group(0);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // No console window; own process group.
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+    }
     command
         .spawn()
         .map(|_| ())
@@ -145,7 +154,7 @@ pub fn start_daemon() -> Result<(), String> {
 }
 
 /// Dev builds run their own daemon.
-#[cfg(all(target_os = "linux", debug_assertions))]
+#[cfg(all(any(target_os = "linux", windows), debug_assertions))]
 fn daemon_command() -> std::process::Command {
     let exe = std::env::current_exe().unwrap_or_else(|_| daemon_binary());
     let mut command = std::process::Command::new(exe);
@@ -153,7 +162,7 @@ fn daemon_command() -> std::process::Command {
     command
 }
 
-#[cfg(not(all(target_os = "linux", debug_assertions)))]
+#[cfg(not(all(any(target_os = "linux", windows), debug_assertions)))]
 fn daemon_command() -> std::process::Command {
     let mut command = std::process::Command::new(daemon_binary());
     command.arg("run");
@@ -164,7 +173,7 @@ fn daemon_command() -> std::process::Command {
 pub const DAEMON_FLAG: &str = "--daemon";
 
 /// Swap in a daemon from this build.
-#[cfg(all(target_os = "linux", debug_assertions))]
+#[cfg(all(any(target_os = "linux", windows), debug_assertions))]
 pub fn refresh_daemon() -> Result<(), String> {
     if let Ok(mut client) = Client::connect() {
         let status = client
@@ -190,13 +199,13 @@ pub fn refresh_daemon() -> Result<(), String> {
 }
 
 /// Release builds leave the daemon alone.
-#[cfg(not(all(target_os = "linux", debug_assertions)))]
+#[cfg(not(all(any(target_os = "linux", windows), debug_assertions)))]
 pub fn refresh_daemon() -> Result<(), String> {
     Ok(())
 }
 
 /// Daemon mode, then exit.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub fn run_daemon() -> ! {
     let options = aurelia_input::daemon::Options {
         tray: true,

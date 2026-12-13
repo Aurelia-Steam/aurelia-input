@@ -99,9 +99,15 @@ impl Store {
     }
 
     /// $AURELIA_INPUT_HOME or XDG config.
+    ///
+    /// Windows: %APPDATA%\aurelia-input.
     pub fn default_root() -> PathBuf {
         if let Some(home) = std::env::var_os(HOME_ENV) {
             return home.into();
+        }
+        #[cfg(windows)]
+        if let Some(config) = crate::platform::config_dir() {
+            return config.join("aurelia-input");
         }
         let config = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)

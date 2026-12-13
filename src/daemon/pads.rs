@@ -1,12 +1,52 @@
 //! Controller backends behind one API.
 
-use crate::device::{Change, Chime, ControllerInfo, Controllers, EvdevControllers};
+#[cfg(target_os = "linux")]
+use crate::device::EvdevControllers;
+use crate::device::{Change, Chime, ControllerInfo, Controllers};
 use crate::engine::{Haptic, PadSide};
 use crate::mode::Mode;
 use crate::pad::PadState;
 use crate::settings::InputBackend;
 
+#[cfg(target_os = "linux")]
 use super::hold::HidrawHold;
+
+/// Stand-ins off Linux; never built.
+#[cfg(not(target_os = "linux"))]
+mod stubs {
+    use crate::device::{Change, ControllerInfo};
+    use crate::pad::PadState;
+
+    pub enum EvdevControllers {}
+
+    impl EvdevControllers {
+        pub fn update(&mut self) -> Vec<Change> {
+            match *self {}
+        }
+        pub fn list(&self) -> std::iter::Empty<&ControllerInfo> {
+            match *self {}
+        }
+        pub fn state(&self, _: u32) -> Option<PadState> {
+            match *self {}
+        }
+        pub fn rumble(&mut self, _: u32, _: f32, _: f32, _: u32) -> bool {
+            match *self {}
+        }
+    }
+
+    pub enum HidrawHold {}
+
+    impl HidrawHold {
+        pub fn refresh(&mut self) {
+            match *self {}
+        }
+        pub fn held(&self) -> std::iter::Empty<&std::path::Path> {
+            match *self {}
+        }
+    }
+}
+#[cfg(not(target_os = "linux"))]
+use stubs::{EvdevControllers, HidrawHold};
 
 /// SDL, or hid-steam plus SDL.
 pub struct Pads {
@@ -29,12 +69,14 @@ impl Pads {
                 evdev: None,
                 hold: None,
             }),
+            #[cfg(target_os = "linux")]
             InputBackend::Steam => Ok(Self {
                 backend,
                 sdl: Some(Controllers::init()?),
                 evdev: None,
                 hold: Some(HidrawHold::default()),
             }),
+            #[cfg(target_os = "linux")]
             InputBackend::Evdev => {
                 // SDL must not touch Tritons.
                 let sdl = Controllers::init_without_triton()
@@ -44,6 +86,17 @@ impl Pads {
                     backend,
                     sdl,
                     evdev: Some(EvdevControllers::init()?),
+                    hold: None,
+                })
+            }
+            // hid-steam is Linux; SDL reads all.
+            #[cfg(not(target_os = "linux"))]
+            InputBackend::Steam | InputBackend::Evdev => {
+                eprintln!("aurelia-input: {backend:?} backend is Linux only; using SDL");
+                Ok(Self {
+                    backend: InputBackend::Sdl,
+                    sdl: Some(Controllers::init()?),
+                    evdev: None,
                     hold: None,
                 })
             }

@@ -5,6 +5,12 @@ pub mod keys;
 mod uinput;
 #[cfg(all(feature = "uinput", target_os = "linux"))]
 pub use uinput::{VirtualDesktop, VirtualPad};
+#[cfg(all(feature = "windows-output", windows))]
+mod windows;
+#[cfg(all(feature = "windows-output", windows))]
+pub use windows::{
+    VirtualDesktop, VirtualPad, WinKey, inputs, rumble_from_xinput, win_key, xinput_report,
+};
 
 use std::collections::HashMap;
 
