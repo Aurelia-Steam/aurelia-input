@@ -1,4 +1,5 @@
-//! Windows backend: ViGEmBus pad, SendInput.
+//! Windows backend: ViGEmBus or VIIPER pad,
+//! SendInput for keyboard and mouse.
 
 use std::io;
 use std::sync::mpsc::{self, Receiver};
@@ -12,9 +13,11 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MapVirtualKeyW, SendInput,
 };
 
+use super::viiper::ViiperPad;
 use super::{DesktopState, PadIdentity, Rumble, STICK_MAX, TRIGGER_MAX, code};
 use crate::engine::Output;
 use crate::pad::{Button, PadState};
+use crate::settings::PadOutput;
 
 /// PadState buttons as XInput bits.
 const XBOX_BITS: [(Button, u16); 15] = [
@@ -85,11 +88,10 @@ fn vigem_error(step: &'static str) -> impl Fn(vigem_client::Error) -> io::Error 
     }
 }
 
-/// Virtual Xbox 360 pad.
-pub struct VirtualPad {
-    target: Xbox360Wired<Client>,
-    last: Option<XGamepad>,
-    rumble: Receiver<Rumble>,
+/// Virtual Xbox 360 pad, either driver.
+pub enum VirtualPad {
+    Vigem(VigemPad),
+    Viiper(ViiperPad),
 }
 
 impl VirtualPad {
@@ -99,7 +101,43 @@ impl VirtualPad {
     }
 
     /// XInput pads have one identity.
-    pub fn create_as(_identity: PadIdentity) -> io::Result<Self> {
+    pub fn create_as(identity: PadIdentity) -> io::Result<Self> {
+        Self::create_for(identity, PadOutput::Vigem)
+    }
+
+    /// Plug in through the chosen driver.
+    pub fn create_for(_identity: PadIdentity, output: PadOutput) -> io::Result<Self> {
+        match output {
+            PadOutput::Vigem => VigemPad::create().map(Self::Vigem),
+            // Attaches in the background.
+            PadOutput::Viiper => Ok(Self::Viiper(ViiperPad::create())),
+        }
+    }
+
+    pub fn send(&mut self, pad: &PadState) -> io::Result<()> {
+        match self {
+            Self::Vigem(p) => p.send(pad),
+            Self::Viiper(p) => p.send(pad),
+        }
+    }
+
+    pub fn poll_rumble(&mut self) -> io::Result<Option<Rumble>> {
+        match self {
+            Self::Vigem(p) => p.poll_rumble(),
+            Self::Viiper(p) => Ok(p.poll_rumble()),
+        }
+    }
+}
+
+/// Pad on ViGEmBus.
+pub struct VigemPad {
+    target: Xbox360Wired<Client>,
+    last: Option<XGamepad>,
+    rumble: Receiver<Rumble>,
+}
+
+impl VigemPad {
+    fn create() -> io::Result<Self> {
         // The bus sometimes refuses once.
         let mut tries = 3;
         loop {

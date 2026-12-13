@@ -82,3 +82,21 @@ fn desktop_events_become_inputs() {
     // Key, click, wheel, one move.
     assert_eq!(inputs(&events).len(), 4);
 }
+
+#[test]
+fn viiper_frame_matches_its_wire_format() {
+    let mut pad = PadState::default().with(Button::A).with(Button::DpadLeft);
+    pad.left_trigger = 0.5;
+    pad.right_trigger = 1.0;
+    pad.left_stick = Stick { x: 1.0, y: -1.0 };
+    pad.right_stick = Stick { x: 0.0, y: 0.5 };
+    let f = viiper_report(&pad);
+    // u32 buttons, u8 LT, u8 RT, i16 x4, 6 reserved.
+    assert_eq!(&f[0..4], &0x1004u32.to_le_bytes());
+    assert_eq!((f[4], f[5]), (128, 255));
+    assert_eq!(&f[6..8], &32767i16.to_le_bytes());
+    assert_eq!(&f[8..10], &(-32767i16).to_le_bytes());
+    assert_eq!(&f[10..12], &0i16.to_le_bytes());
+    assert_eq!(&f[12..14], &16384i16.to_le_bytes());
+    assert_eq!(&f[14..], &[0; 6]);
+}

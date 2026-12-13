@@ -104,3 +104,12 @@ fn input_backend_accepts_only_known_names() {
     let back = s.merged(&json!({ "input_backend": null })).unwrap();
     assert_eq!(back.input_backend, InputBackend::Sdl);
 }
+
+#[test]
+fn pad_output_defaults_to_vigem() {
+    let s = Settings::default();
+    assert_eq!(s.pad_output, PadOutput::Vigem);
+    let s = s.merged(&json!({ "pad_output": "viiper" })).unwrap();
+    assert_eq!(s.pad_output, PadOutput::Viiper);
+    assert!(s.merged(&json!({ "pad_output": "vjoy" })).is_err());
+}

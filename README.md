@@ -11,7 +11,10 @@ A small daemon does the work and is controlled over JSON-RPC, documented in [doc
 ## Windows
 
 Windows 10 or 11 works too.
-You need [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) for the virtual Xbox 360 pad.
+The virtual Xbox 360 pad needs one of two drivers. Choose it under Settings → Virtual pad, which switches live:
+
+- [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases), the default. It's retired upstream, but signed and still working.
+- [VIIPER](https://github.com/Alia5/VIIPER) with [usbip-win2](https://github.com/vadimgrn/usbip-win2). Install usbip-win2 and reboot, then put `viiper.exe` next to `aurelia-input.exe` (or set `AURELIA_VIIPER`). The daemon starts VIIPER on localhost when it needs it.
 Keyboard and mouse output use SendInput, so they need no driver.
 
 ```powershell

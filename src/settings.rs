@@ -58,6 +58,17 @@ pub enum InputBackend {
     Steam,
 }
 
+/// Windows driver for virtual pads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PadOutput {
+    /// ViGEmBus: installed, retired.
+    #[default]
+    Vigem,
+    /// VIIPER over usbip-win2.
+    Viiper,
+}
+
 /// Everything users can tune.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -86,6 +97,8 @@ pub struct Settings {
     pub input_backend: InputBackend,
     /// Use Steam's layout for Steam games.
     pub steam_game_layouts: bool,
+    /// Windows only; switches live.
+    pub pad_output: PadOutput,
 }
 
 impl Default for Settings {
@@ -103,6 +116,7 @@ impl Default for Settings {
             led_brightness: None,
             input_backend: InputBackend::Sdl,
             steam_game_layouts: true,
+            pad_output: PadOutput::Vigem,
         }
     }
 }

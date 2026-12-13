@@ -186,6 +186,8 @@ struct Daemon {
     dismissed: Option<u32>,
     #[cfg(feature = "tray")]
     tray: Option<crate::tray::Tray>,
+    /// Driver the current pads use.
+    pad_output: crate::settings::PadOutput,
     quit: bool,
 }
 
@@ -201,6 +203,7 @@ pub fn run(options: Options) -> Result<(), String> {
     let desktop = VirtualDesktop::create()
         .inspect_err(|e| eprintln!("aurelia-input: virtual desktop unavailable: {e}"))
         .ok();
+    let pad_output = settings.pad_output;
     let mut daemon = Daemon {
         settings_seen: store.settings_modified(),
         store,
@@ -220,6 +223,7 @@ pub fn run(options: Options) -> Result<(), String> {
         dismissed: None,
         #[cfg(feature = "tray")]
         tray: None,
+        pad_output,
         quit: false,
     };
     #[cfg(feature = "tray")]
@@ -335,9 +339,7 @@ impl Daemon {
                     eprintln!("aurelia-input: + {} ({})", c.name, c.path);
                     let mut slot = self.new_slot(c.kind);
                     let index = self.free_pad_index();
-                    slot.pad = VirtualPad::create_as(self.pads.pad_identity(index))
-                        .inspect_err(|e| eprintln!("aurelia-input: virtual pad unavailable: {e}"))
-                        .ok();
+                    slot.pad = self.create_pad(index);
                     slot.pad_index = index;
                     self.slots.insert(c.id, slot);
                     if let Some(b) = self.settings.led_brightness {
@@ -459,6 +461,37 @@ impl Daemon {
     }
 
     /// Lowest pad number not in use.
+    /// Virtual pad via the chosen driver.
+    fn create_pad(&self, index: u8) -> Option<VirtualPad> {
+        let identity = self.pads.pad_identity(index);
+        VirtualPad::create_for(identity, self.settings.pad_output)
+            .inspect_err(|e| eprintln!("aurelia-input: virtual pad unavailable: {e}"))
+            .ok()
+    }
+
+    /// New driver: replug every pad.
+    fn replug_pads(&mut self) {
+        if self.pad_output == self.settings.pad_output {
+            return;
+        }
+        self.pad_output = self.settings.pad_output;
+        eprintln!("aurelia-input: pad output {:?}", self.pad_output);
+        let ids: Vec<u32> = self.slots.keys().copied().collect();
+        for id in ids {
+            // Unplug first: same index.
+            let Some(index) = self.slots.get_mut(&id).map(|s| {
+                s.pad = None;
+                s.pad_index
+            }) else {
+                continue;
+            };
+            let pad = self.create_pad(index);
+            if let Some(slot) = self.slots.get_mut(&id) {
+                slot.pad = pad;
+            }
+        }
+    }
+
     fn free_pad_index(&self) -> u8 {
         (0..=u8::MAX)
             .find(|i| {
@@ -645,6 +678,7 @@ impl Daemon {
                 g.set_tuning(s.tuning);
             }
         }
+        self.replug_pads();
     }
 
     fn set_settings(&mut self, next: Settings) -> Result<(), RpcError> {
@@ -817,6 +851,7 @@ impl Daemon {
             "capture": self.capturing(),
             "virtual_devices": self.desktop.is_some(),
             "virtual_pads": self.slots.values().filter(|s| s.pad.is_some()).count(),
+            "pad_output": self.pad_output,
             "input_backend": self.pads.backend(),
             "held_hidraw": self.pads.held(),
             "store": self.store.root(),

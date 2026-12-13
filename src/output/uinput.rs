@@ -78,6 +78,14 @@ impl VirtualPad {
         })
     }
 
+    /// Pad output choice is Windows-only.
+    pub fn create_for(
+        identity: PadIdentity,
+        _output: crate::settings::PadOutput,
+    ) -> io::Result<Self> {
+        Self::create_as(identity)
+    }
+
     /// Send one frame; kernel drops repeats.
     pub fn send(&mut self, pad: &PadState) -> io::Result<()> {
         let events: Vec<InputEvent> = xbox_frame(pad)

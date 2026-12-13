@@ -182,35 +182,70 @@ impl SettingsPage {
                         .on_hover_text("Games assigned on the Games page keep theirs")
                         .changed();
                     ui.end_row();
-                    ui.label("Input backend");
-                    ui.horizontal(|ui| {
-                        use aurelia_input::settings::InputBackend;
-                        apply |= ui
-                            .selectable_value(&mut s.input_backend, InputBackend::Sdl, "SDL")
-                            .on_hover_text("Default: full haptics and touch sensors")
-                            .clicked();
-                        apply |= ui
-                            .selectable_value(&mut s.input_backend, InputBackend::Evdev, "evdev")
-                            .on_hover_text(
-                                "Reads hid-steam, leaves the controller to other apps; \
+                    #[cfg(target_os = "linux")]
+                    {
+                        ui.label("Input backend");
+                        ui.horizontal(|ui| {
+                            use aurelia_input::settings::InputBackend;
+                            apply |= ui
+                                .selectable_value(&mut s.input_backend, InputBackend::Sdl, "SDL")
+                                .on_hover_text("Default: full haptics and touch sensors")
+                                .clicked();
+                            apply |= ui
+                                .selectable_value(
+                                    &mut s.input_backend,
+                                    InputBackend::Evdev,
+                                    "evdev",
+                                )
+                                .on_hover_text(
+                                    "Reads hid-steam, leaves the controller to other apps; \
                                  no trackpad haptics, needs lizard_mode=N",
-                            )
-                            .clicked();
-                        apply |= ui
-                            .selectable_value(&mut s.input_backend, InputBackend::Steam, "Steam")
-                            .on_hover_text(
-                                "Registers like Steam: holds every puck interface and \
+                                )
+                                .clicked();
+                            apply |= ui
+                                .selectable_value(
+                                    &mut s.input_backend,
+                                    InputBackend::Steam,
+                                    "Steam",
+                                )
+                                .on_hover_text(
+                                    "Registers like Steam: holds every puck interface and \
                                  shows pads as Steam Virtual Gamepad (28de:11ff). \
                                  Games need `aurelia-input launch`, or SDL ignores the pad",
-                            )
-                            .clicked();
-                        ui.label(
-                            RichText::new("applies after a daemon restart")
-                                .small()
-                                .color(egui::Color32::GRAY),
-                        );
-                    });
-                    ui.end_row();
+                                )
+                                .clicked();
+                            ui.label(
+                                RichText::new("applies after a daemon restart")
+                                    .small()
+                                    .color(egui::Color32::GRAY),
+                            );
+                        });
+                        ui.end_row();
+                    }
+                    #[cfg(windows)]
+                    {
+                        use aurelia_input::settings::PadOutput;
+                        ui.label("Virtual pad");
+                        ui.horizontal(|ui| {
+                            apply |= ui
+                                .selectable_value(&mut s.pad_output, PadOutput::Vigem, "ViGEmBus")
+                                .on_hover_text("Default. Retired upstream, but signed and stable")
+                                .clicked();
+                            apply |= ui
+                                .selectable_value(&mut s.pad_output, PadOutput::Viiper, "VIIPER")
+                                .on_hover_text(
+                                    "Needs usbip-win2 and viiper.exe beside aurelia-input \
+                                     (or AURELIA_VIIPER). Plugging in takes about 2 s",
+                                )
+                                .clicked();
+                            ui.label(
+                                RichText::new("switches live")
+                                    .small()
+                                    .color(egui::Color32::GRAY),
+                            );
+                        });
+                        ui.end_row();
+                    }
                     ui.label("Steam button light");
                     ui.horizontal(|ui| {
                         let mut set = s.led_brightness.is_some();
