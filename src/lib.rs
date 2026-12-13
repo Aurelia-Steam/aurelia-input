@@ -34,6 +34,11 @@ pub mod store;
 pub mod templates;
 #[cfg(all(feature = "tray", target_os = "linux"))]
 pub mod tray;
+#[cfg(all(feature = "tray", windows))]
+#[path = "tray_windows.rs"]
+pub mod tray;
+#[cfg(all(feature = "tray", any(target_os = "linux", windows)))]
+mod tray_common;
 
 pub use binding::{Binding, Command};
 pub use config::{ConfigKind, ControllerConfig};

@@ -12,9 +12,7 @@ use notify_rust::{Hint, Notification, Timeout};
 
 use crate::mode::Mode;
 use crate::settings::Popup;
-
-/// Name in tray and popups.
-pub const APP_NAME: &str = "Aurelia Input";
+pub use crate::tray_common::{APP_NAME, Request, controller_status, popup_text};
 
 /// Logo pixmaps; see tools/tray_icons.sh.
 const LOGOS: [(usize, &[u8]); 4] = [
@@ -51,27 +49,6 @@ pub fn logo(mode: Mode) -> Vec<ksni::Icon> {
             data: rgba_to_argb(rgba, size, mode == Mode::Desktop),
         })
         .collect()
-}
-
-/// Menu choice for the caller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Request {
-    SetMode(Mode),
-    Quit,
-}
-
-/// Tray line for connected controllers.
-pub fn controller_status(names: &[String]) -> String {
-    match names {
-        [] => "No controller connected".into(),
-        [one] => one.clone(),
-        many => format!("{} controllers: {}", many.len(), many.join(", ")),
-    }
-}
-
-/// Popup title, no body.
-pub fn popup_text(mode: Mode) -> String {
-    format!("{} mode", mode.label())
 }
 
 struct Icon {
