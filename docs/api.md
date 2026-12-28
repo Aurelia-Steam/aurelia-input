@@ -147,7 +147,7 @@ Any other id, such as `heroic:legendary:Quail`, only applies through `session.st
   Steam's layout is looked up per controller type, the way Steam picks one. Each controller then runs its own type's layout. The types and Steam's names for them are `steam_controller` (`controller_triton`), `xbox360` (`controller_xbox360`), `joy_con_left` and `joy_con_right` (`controller_switch_joycon_left`/`_right`), `joy_con_pair` (`controller_switch_pro`) and `other` (`controller_xboxone`). The most recently logged-in account comes first.
   1. Your choice in `configset_<steam name>.vdf`: your own save, a workshop config or a template.
   2. Your saved layout for the game with that `controller_type`.
-  3. The game's default from `appcache/appinfo.vdf` (`steamcontrollertemplateindex`):
+  3. The game's default from Steam's `appcache/appinfo` files, or `appcache/appinfo.vdf` on older clients (`steamcontrollertemplateindex`):
      - 1 is the developer's workshop config, found in `steamapps/workshop/content/241100`;
      - 13 is the game's own Steam Input manifest;
      - 2 and 12 are `gamepad_fps`, 4 and 5 `gamepad_joystick`, 6 `wasd`, anything else `gamepad+mouse`.

@@ -523,7 +523,7 @@ fn steam_default(
     names: &HashMap<u32, String>,
 ) -> Option<GamePick> {
     let controller = kind.steam_type();
-    let info = crate::appinfo::input_config(&root.join("appcache/appinfo.vdf"), app)?;
+    let info = crate::appinfo::input_config(&root.join("appcache"), app)?;
     let index = info.template_index?;
     let developer = || {
         let order = [
